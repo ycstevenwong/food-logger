@@ -31,6 +31,7 @@ function setup(opts: { session: unknown; allowed?: boolean; profile?: unknown; w
   mocked.isAllowed.mockResolvedValue(opts.allowed ?? true);
   mocked.getProfile.mockResolvedValue((opts.profile ?? null) as never);
   mocked.latestWeight.mockResolvedValue(opts.weight ?? null);
+  mocked.listMealsForDay.mockResolvedValue([]);
 }
 
 async function mount() {

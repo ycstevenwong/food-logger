@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { localDayRange } from '../core/days';
 import type { ActivityLevel, Goal, MealItem, MealType, Profile, Sex } from '../core/types';
 
 export class ApiError extends Error {
@@ -231,18 +232,44 @@ export async function getMeal(mealId: string): Promise<{ meal: Meal; items: Meal
       supabase.storage.from('meal-photos').createSignedUrl(row.photo_path as string, 3600) as never);
     photoUrl = signed.signedUrl;
   }
+  return { meal: toMeal(row), items: (rows ?? []).map(fromItemRow), photoUrl };
+}
+
+function toMeal(row: MealRow): Meal {
   return {
-    meal: {
-      id: row.id,
-      eatenAt: new Date(row.eaten_at),
-      mealType: row.meal_type,
-      photoPath: row.photo_path,
-      hint: row.hint,
-      status: row.status,
-    },
-    items: (rows ?? []).map(fromItemRow),
-    photoUrl,
+    id: row.id,
+    eatenAt: new Date(row.eaten_at),
+    mealType: row.meal_type,
+    photoPath: row.photo_path,
+    hint: row.hint,
+    status: row.status,
   };
+}
+
+export async function listMealsForDay(
+  day: Date,
+): Promise<Array<{ meal: Meal; items: MealItem[]; thumbUrl: string | null }>> {
+  const { start, end } = localDayRange(day);
+  const rows = await call<Array<MealRow & { meal_items: Array<ItemRow & { position: number }> | null }>>(() =>
+    supabase
+      .from('meals')
+      .select('*, meal_items(*)')
+      .gte('eaten_at', start.toISOString())
+      .lt('eaten_at', end.toISOString())
+      .order('eaten_at', { ascending: true }) as never);
+  const list = rows ?? [];
+  const paths = list.map((r) => r.photo_path).filter((p): p is string => !!p);
+  const urls = new Map<string, string>();
+  if (paths.length > 0) {
+    const signed = await call<Array<{ path: string | null; signedUrl: string | null }>>(() =>
+      supabase.storage.from('meal-photos').createSignedUrls(paths, 3600) as never);
+    for (const s of signed ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
+  }
+  return list.map((r) => ({
+    meal: toMeal(r),
+    items: [...(r.meal_items ?? [])].sort((a, b) => a.position - b.position).map(fromItemRow),
+    thumbUrl: r.photo_path ? (urls.get(r.photo_path) ?? null) : null,
+  }));
 }
 
 export async function confirmMeal(mealId: string, items: MealItem[], mealType: MealType): Promise<void> {

@@ -1,4 +1,4 @@
-import { ApiError, confirmMeal, createDraftMeal, deleteMeal, getMeal, saveDraftItems, uploadMealPhoto, getProfile, isAllowed, latestWeight, requestEstimate, saveProfile } from '../../src/lib/api';
+import { ApiError, confirmMeal, createDraftMeal, deleteMeal, getMeal, listMealsForDay, saveDraftItems, uploadMealPhoto, getProfile, isAllowed, latestWeight, requestEstimate, saveProfile } from '../../src/lib/api';
 import { supabase } from '../../src/lib/supabase';
 
 jest.mock('../../src/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn(), storage: { from: jest.fn() }, auth: { getUser: jest.fn() } } }));
@@ -263,5 +263,71 @@ describe('meal read/confirm/delete', () => {
     storage.remove.mockResolvedValue({ data: null, error: { message: 'storage down' }, status: 500 });
     await deleteMeal('m1');
     expect(meals.delete).toHaveBeenCalled();
+  });
+});
+
+describe('listMealsForDay', () => {
+  const mk = (result: unknown) => {
+    const c: Record<string, jest.Mock> = {};
+    for (const m of ['select', 'gte', 'lt', 'order']) c[m] = jest.fn(() => c);
+    (c as unknown as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(result).then(res);
+    return c;
+  };
+  const ok = (data: unknown) => ({ data, error: null, status: 200 });
+  const storage = { createSignedUrls: jest.fn(), createSignedUrl: jest.fn() };
+  beforeEach(() => {
+    storage.createSignedUrls.mockReset();
+    storage.createSignedUrl.mockReset();
+    (sb.storage.from as jest.Mock).mockReturnValue(storage);
+  });
+  const row = (id: string, eaten: string, photo: string | null, items: unknown[] = []) => ({
+    id, eaten_at: eaten, meal_type: 'lunch', photo_path: photo, hint: null, status: 'draft', meal_items: items,
+  });
+  const itemRow = (id: string, position: number) => ({
+    id, position, name: id, grams: '100', kcal_100g: '100', protein_100g: '1', carbs_100g: '2', fat_100g: '3',
+    source: 'manual', sg_dish_id: null, confidence: null,
+  });
+
+  it('filters with a half-open local-day range and orders by eaten_at ascending', async () => {
+    const q = mk(ok([]));
+    sb.from.mockReturnValue(q as never);
+    await listMealsForDay(new Date(2026, 10, 28, 23, 30));
+    expect(sb.from).toHaveBeenCalledWith('meals');
+    expect(q.select).toHaveBeenCalledWith('*, meal_items(*)');
+    expect(q.gte).toHaveBeenCalledWith('eaten_at', '2026-11-27T16:00:00.000Z');
+    expect(q.lt).toHaveBeenCalledWith('eaten_at', '2026-11-28T16:00:00.000Z');
+    expect(q.order).toHaveBeenCalledWith('eaten_at', { ascending: true });
+  });
+
+  it('maps rows, sorts items by position, and batches thumbnails in one call', async () => {
+    sb.from.mockReturnValue(mk(ok([
+      row('a', '2026-11-28T01:00:00Z', 'u/a.jpg', [itemRow('i2', 2), itemRow('i1', 1)]),
+      row('b', '2026-11-28T05:00:00Z', null),
+      row('c', '2026-11-28T08:00:00Z', 'u/c.jpg'),
+    ])) as never);
+    storage.createSignedUrls.mockResolvedValue(ok([
+      { path: 'u/c.jpg', signedUrl: 'https://s/c', error: null },
+      { path: 'u/a.jpg', signedUrl: 'https://s/a', error: null },
+    ]));
+    const res = await listMealsForDay(new Date(2026, 10, 28));
+    expect(storage.createSignedUrls).toHaveBeenCalledTimes(1);
+    expect(storage.createSignedUrls).toHaveBeenCalledWith(['u/a.jpg', 'u/c.jpg'], 3600);
+    expect(storage.createSignedUrl).not.toHaveBeenCalled();
+    expect(res.map((r) => [r.meal.id, r.thumbUrl])).toEqual([['a', 'https://s/a'], ['b', null], ['c', 'https://s/c']]);
+    expect(res[0].meal.eatenAt).toEqual(new Date('2026-11-28T01:00:00Z'));
+    expect(res[0].items.map((i) => i.id)).toEqual(['i1', 'i2']);
+    expect(res[0].items[0].per100g).toEqual({ kcal: 100, proteinG: 1, carbsG: 2, fatG: 3 });
+  });
+
+  it('makes no signed-URL call when no meal has a photo', async () => {
+    sb.from.mockReturnValue(mk(ok([row('b', '2026-11-28T05:00:00Z', null)])) as never);
+    const res = await listMealsForDay(new Date(2026, 10, 28));
+    expect(storage.createSignedUrls).not.toHaveBeenCalled();
+    expect(res[0].thumbUrl).toBeNull();
+  });
+
+  it('maps query errors to ApiError', async () => {
+    sb.from.mockReturnValue(mk({ data: null, error: { message: 'denied', code: '42501' }, status: 403 }) as never);
+    await expect(listMealsForDay(new Date(2026, 10, 28))).rejects.toMatchObject({ status: 403, code: '42501' });
   });
 });
