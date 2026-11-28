@@ -127,28 +127,31 @@ describe('capture helpers', () => {
   });
 
   describe('saveDraftItems', () => {
-    it('deletes by meal_id, then inserts mapped rows with position', async () => {
-      const { c, calls } = rec();
-      sb.from.mockReturnValue(c as never);
-      await saveDraftItems('m1', [item, { ...item, name: 'Egg', sgDishId: null, source: 'claude', confidence: null }]);
-      expect(sb.from).toHaveBeenCalledWith('meal_items');
-      expect(c.eq).toHaveBeenCalledWith('meal_id', 'm1');
-      expect(calls.indexOf('delete')).toBeLessThan(calls.indexOf('insert'));
-      const rows = c.insert.mock.calls[0][0];
-      expect(rows).toHaveLength(2);
-      expect(rows[0]).toEqual({
-        meal_id: 'm1', name: 'Rice', grams: 150, kcal_100g: 130, protein_100g: 2.7, carbs_100g: 28,
-        fat_100g: 0.3, source: 'sgfoodid', sg_dish_id: 7, confidence: 'high', position: 0,
-      });
-      expect(rows[1]).toMatchObject({ name: 'Egg', position: 1, sg_dish_id: null, confidence: null });
+    const rowOf = (name: string, over = {}) => ({
+      name, grams: 150, kcal_100g: 130, protein_100g: 2.7, carbs_100g: 28, fat_100g: 0.3,
+      source: 'sgfoodid', sg_dish_id: 7, confidence: 'high', ...over,
     });
 
-    it('an empty array deletes without inserting', async () => {
-      const { c } = rec();
-      sb.from.mockReturnValue(c as never);
+    it('calls the replace_meal_items rpc once with mapped rows in order', async () => {
+      sb.rpc.mockResolvedValue({ data: null, error: null, status: 200 } as never);
+      await saveDraftItems('m1', [item, { ...item, name: 'Egg', sgDishId: null, source: 'claude', confidence: null }]);
+      expect(sb.rpc).toHaveBeenCalledTimes(1);
+      expect(sb.rpc).toHaveBeenCalledWith('replace_meal_items', {
+        p_meal_id: 'm1',
+        p_items: [rowOf('Rice'), rowOf('Egg', { source: 'claude', sg_dish_id: null, confidence: null })],
+      });
+      expect(sb.from).not.toHaveBeenCalled();
+    });
+
+    it('an empty array is sent as an empty list', async () => {
+      sb.rpc.mockResolvedValue({ data: null, error: null, status: 200 } as never);
       await saveDraftItems('m1', []);
-      expect(c.delete).toHaveBeenCalled();
-      expect(c.insert).not.toHaveBeenCalled();
+      expect(sb.rpc).toHaveBeenCalledWith('replace_meal_items', { p_meal_id: 'm1', p_items: [] });
+    });
+
+    it('maps rpc errors to ApiError', async () => {
+      sb.rpc.mockResolvedValue({ data: null, error: { message: 'bad', code: '23514' }, status: 400 } as never);
+      await expect(saveDraftItems('m1', [item])).rejects.toMatchObject({ status: 400, code: '23514' });
     });
   });
 });
@@ -209,24 +212,24 @@ describe('meal read/confirm/delete', () => {
     await expect(getMeal('nope')).rejects.toMatchObject({ name: 'ApiError', status: 404, code: 'not_found' });
   });
 
-  it('confirmMeal replaces items first, then marks the meal confirmed with its type', async () => {
-    const meals = mk('meals', ok(null));
-    const items = mk('meal_items', ok(null));
-    sb.from.mockImplementation(((t: string) => (t === 'meals' ? meals : items)) as never);
-    const it = fromRowItem();
-    await confirmMeal('m1', [it], 'dinner');
-    expect(log.indexOf('meal_items.insert')).toBeGreaterThan(-1);
-    expect(log.indexOf('meal_items.insert')).toBeLessThan(log.indexOf('meals.update'));
-    expect(meals.update).toHaveBeenCalledWith({ status: 'confirmed', meal_type: 'dinner' });
-    expect(meals.eq).toHaveBeenCalledWith('id', 'm1');
+  it('confirmMeal makes one confirm_meal rpc carrying items and meal type', async () => {
+    sb.rpc.mockResolvedValue(ok(null) as never);
+    await confirmMeal('m1', [fromRowItem()], 'dinner');
+    expect(sb.rpc).toHaveBeenCalledTimes(1);
+    expect(sb.rpc).toHaveBeenCalledWith('confirm_meal', {
+      p_meal_id: 'm1',
+      p_items: [{
+        name: 'Rice', grams: 150, kcal_100g: 130, protein_100g: 2.7, carbs_100g: 28, fat_100g: 0.3,
+        source: 'sgfoodid', sg_dish_id: 7, confidence: 'high',
+      }],
+      p_meal_type: 'dinner',
+    });
+    expect(sb.from).not.toHaveBeenCalled();
   });
 
-  it('confirmMeal leaves the meal untouched when saving items fails', async () => {
-    const meals = mk('meals', ok(null));
-    const items = mk('meal_items', { data: null, error: { message: 'boom' }, status: 500 });
-    sb.from.mockImplementation(((t: string) => (t === 'meals' ? meals : items)) as never);
-    await expect(confirmMeal('m1', [fromRowItem()], 'dinner')).rejects.toMatchObject({ status: 500 });
-    expect(meals.update).not.toHaveBeenCalled();
+  it('confirmMeal surfaces rpc failures as ApiError', async () => {
+    sb.rpc.mockResolvedValue({ data: null, error: { message: 'boom', code: 'P0002' }, status: 404 } as never);
+    await expect(confirmMeal('m1', [fromRowItem()], 'dinner')).rejects.toMatchObject({ status: 404, code: 'P0002' });
   });
 
   function fromRowItem() {

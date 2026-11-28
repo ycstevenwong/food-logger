@@ -164,9 +164,8 @@ interface ItemRow {
   confidence: MealItem['confidence'];
 }
 
-function toItemRow(mealId: string, it: MealItem, position: number) {
+function toItemRow(it: MealItem) {
   return {
-    meal_id: mealId,
     name: it.name,
     grams: it.grams,
     kcal_100g: it.per100g.kcal,
@@ -176,7 +175,6 @@ function toItemRow(mealId: string, it: MealItem, position: number) {
     source: it.source,
     sg_dish_id: it.sgDishId,
     confidence: it.confidence,
-    position,
   };
 }
 
@@ -197,11 +195,10 @@ function fromItemRow(r: ItemRow): MealItem {
   };
 }
 
+// Delete + insert run in one database transaction (see migration 0002).
 export async function saveDraftItems(mealId: string, items: MealItem[]): Promise<void> {
-  await call(() => supabase.from('meal_items').delete().eq('meal_id', mealId) as never);
-  if (items.length === 0) return;
   await call(() =>
-    supabase.from('meal_items').insert(items.map((it, i) => toItemRow(mealId, it, i))) as never);
+    supabase.rpc('replace_meal_items', { p_meal_id: mealId, p_items: items.map(toItemRow) }) as never);
 }
 
 export interface Meal {
@@ -249,11 +246,10 @@ export async function getMeal(mealId: string): Promise<{ meal: Meal; items: Meal
 }
 
 export async function confirmMeal(mealId: string, items: MealItem[], mealType: MealType): Promise<void> {
-  // Items first: a failure between the two steps leaves a draft (safe), never a
-  // confirmed meal with stale items.
-  await saveDraftItems(mealId, items);
+  // One server-side transaction: items are replaced and the meal marked confirmed
+  // together, so a failure never leaves a confirmed meal with missing or stale items.
   await call(() =>
-    supabase.from('meals').update({ status: 'confirmed', meal_type: mealType }).eq('id', mealId) as never);
+    supabase.rpc('confirm_meal', { p_meal_id: mealId, p_items: items.map(toItemRow), p_meal_type: mealType }) as never);
 }
 
 export async function deleteMeal(mealId: string): Promise<void> {
