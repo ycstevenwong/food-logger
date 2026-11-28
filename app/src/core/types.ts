@@ -19,3 +19,30 @@ export interface Targets {
   carbsG: number;
   fatG: number;
 }
+
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export type ItemSource = 'sgfoodid' | 'claude' | 'manual';
+
+export interface Per100g {
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
+
+export interface MealItem {
+  id?: string;
+  name: string;
+  grams: number;
+  per100g: Per100g;
+  source: ItemSource;
+  sgDishId: number | null;
+  confidence: 'low' | 'medium' | 'high' | null;
+}
+
+export interface Totals {
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+}
