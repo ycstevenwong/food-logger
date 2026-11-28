@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import type { ActivityLevel, Goal, Profile, Sex } from '../core/types';
+import type { ActivityLevel, Goal, MealItem, MealType, Profile, Sex } from '../core/types';
 
 export class ApiError extends Error {
   status: number;
@@ -89,4 +89,85 @@ export async function logWeight(kg: number): Promise<void> {
 export async function isAllowed(): Promise<boolean> {
   const data = await call<boolean | null>(() => supabase.rpc('is_allowed') as never);
   return data === true;
+}
+
+export async function createDraftMeal(input: {
+  eatenAt: Date;
+  mealType: MealType;
+  hint?: string;
+  inputText?: string;
+}): Promise<{ id: string }> {
+  const row = await call<{ id: string }>(() =>
+    supabase
+      .from('meals')
+      .insert({
+        eaten_at: input.eatenAt.toISOString(),
+        meal_type: input.mealType,
+        hint: input.hint ?? null,
+        input_text: input.inputText ?? null,
+        status: 'draft',
+      })
+      .select('id')
+      .single() as never);
+  return { id: row.id };
+}
+
+export async function uploadMealPhoto(mealId: string, jpeg: Uint8Array): Promise<string> {
+  let userId: string | undefined;
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error) throw error;
+    userId = data.user?.id;
+  } catch (e) {
+    throw new ApiError(e instanceof Error ? e.message : 'Network error', 0, 'network');
+  }
+  if (!userId) throw new ApiError('Not signed in', 401, 'unauthenticated');
+  const path = `${userId}/${mealId}.jpg`;
+  await call(() =>
+    supabase.storage.from('meal-photos').upload(path, jpeg, { contentType: 'image/jpeg', upsert: true }) as never);
+  await call(() => supabase.from('meals').update({ photo_path: path }).eq('id', mealId) as never);
+  return path;
+}
+
+export async function requestEstimate(body: { mealId: string } | { text: string }): Promise<MealItem[]> {
+  let res: { data: { items?: MealItem[] } | null; error: (Error & { context?: unknown }) | null };
+  try {
+    res = (await supabase.functions.invoke('estimate', { body })) as never;
+  } catch (e) {
+    throw new ApiError(e instanceof Error ? e.message : 'Network error', 0, 'network');
+  }
+  if (res.error) {
+    const ctx = res.error.context as { status?: number; json?: () => Promise<{ error?: string }> } | undefined;
+    if (!ctx || typeof ctx.status !== 'number') throw new ApiError(res.error.message, 0, 'network');
+    let code = 'unknown';
+    try {
+      const j = await ctx.json?.();
+      if (j?.error) code = j.error;
+    } catch {
+      // body was not JSON; keep 'unknown'
+    }
+    throw new ApiError(res.error.message, ctx.status, code);
+  }
+  return res.data?.items ?? [];
+}
+
+export async function saveDraftItems(mealId: string, items: MealItem[]): Promise<void> {
+  await call(() => supabase.from('meal_items').delete().eq('meal_id', mealId) as never);
+  if (items.length === 0) return;
+  await call(() =>
+    supabase.from('meal_items').insert(
+      items.map((it, i) => ({
+        meal_id: mealId,
+        name: it.name,
+        grams: it.grams,
+        kcal_100g: it.per100g.kcal,
+        protein_100g: it.per100g.proteinG,
+        carbs_100g: it.per100g.carbsG,
+        fat_100g: it.per100g.fatG,
+        source: it.source,
+        sg_dish_id: it.sgDishId,
+        confidence: it.confidence,
+        position: i,
+      })),
+    ) as never);
 }

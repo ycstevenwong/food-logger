@@ -97,6 +97,8 @@ export default function RootLayout() {
         </Stack.Protected>
         <Stack.Protected guard={allowed}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="log/capture" />
+          <Stack.Screen name="log/confirm/[mealId]" />
         </Stack.Protected>
       </Stack>
     </GateContext.Provider>

@@ -1,4 +1,4 @@
-import { ApiError, getProfile, isAllowed, latestWeight, saveProfile } from '../../src/lib/api';
+import { ApiError, getProfile, isAllowed, latestWeight, requestEstimate, saveProfile } from '../../src/lib/api';
 import { supabase } from '../../src/lib/supabase';
 
 jest.mock('../../src/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }));
@@ -45,4 +45,28 @@ it('maps network failures to status 0 / network', async () => {
 it('treats a true rpc result as allowed', async () => {
   sb.rpc.mockResolvedValue({ data: true, error: null, status: 200 } as never);
   expect(await isAllowed()).toBe(true);
+});
+
+describe('requestEstimate', () => {
+  const sbf = supabase as unknown as { functions: { invoke: jest.Mock } };
+  beforeEach(() => { (supabase as unknown as { functions: unknown }).functions = { invoke: jest.fn() }; });
+
+  it('returns items on success', async () => {
+    sbf.functions.invoke.mockResolvedValue({ data: { items: [] }, error: null });
+    expect(await requestEstimate({ text: 'rice' })).toEqual([]);
+    expect(sbf.functions.invoke).toHaveBeenCalledWith('estimate', { body: { text: 'rice' } });
+  });
+
+  it('maps an HTTP error response to status and code', async () => {
+    sbf.functions.invoke.mockResolvedValue({
+      data: null,
+      error: { message: 'non-2xx', context: { status: 429, json: async () => ({ error: 'daily_cap' }) } },
+    });
+    await expect(requestEstimate({ mealId: 'm' })).rejects.toMatchObject({ status: 429, code: 'daily_cap' });
+  });
+
+  it('maps a fetch failure (no response) to network', async () => {
+    sbf.functions.invoke.mockResolvedValue({ data: null, error: { message: 'Failed to send' } });
+    await expect(requestEstimate({ mealId: 'm' })).rejects.toMatchObject({ status: 0, code: 'network' });
+  });
 });
