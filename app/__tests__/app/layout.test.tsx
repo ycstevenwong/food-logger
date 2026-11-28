@@ -1,0 +1,58 @@
+import { renderRouter } from 'expo-router/testing-library';
+import * as api from '../../src/lib/api';
+import { supabase } from '../../src/lib/supabase';
+
+jest.mock('../../src/lib/api');
+jest.mock('../../src/lib/supabase', () => ({
+  supabase: { auth: { getSession: jest.fn(), onAuthStateChange: jest.fn(), signOut: jest.fn() } },
+}));
+jest.mock('@react-native-google-signin/google-signin', () => ({
+  GoogleSignin: { configure: jest.fn(), hasPlayServices: jest.fn(), signIn: jest.fn() },
+}));
+
+const mocked = jest.mocked(api);
+const auth = jest.mocked(supabase.auth);
+const session = { user: { id: 'u' } } as never;
+const profile = {
+  heightCm: 175, birthDate: '1990-05-17', sex: 'male', activityLevel: 'moderate',
+  goal: 'lose', rateKgPerWeek: 0.5,
+} as const;
+
+function setup(opts: { session: unknown; allowed?: boolean; profile?: unknown; weight?: number | null }) {
+  auth.getSession.mockResolvedValue({ data: { session: opts.session }, error: null } as never);
+  auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: jest.fn() } } } as never);
+  mocked.isAllowed.mockResolvedValue(opts.allowed ?? true);
+  mocked.getProfile.mockResolvedValue((opts.profile ?? null) as never);
+  mocked.latestWeight.mockResolvedValue(opts.weight ?? null);
+}
+
+async function mount() {
+  return renderRouter('./src/app', { initialUrl: '/' });
+}
+
+beforeEach(() => jest.resetAllMocks());
+
+it('shows sign-in without a session', async () => {
+  setup({ session: null });
+  const screen = await mount();
+  expect(await screen.findByText('Sign in with Google')).toBeTruthy();
+});
+
+it('shows not-allowed with a sign-out button for non-allowlisted users', async () => {
+  setup({ session, allowed: false });
+  const screen = await mount();
+  expect(await screen.findByText('Sign out')).toBeTruthy();
+  expect(screen.getByText(/not on the allowlist/i)).toBeTruthy();
+});
+
+it('shows onboarding profile when profile or weight is missing', async () => {
+  setup({ session, profile, weight: null });
+  const screen = await mount();
+  expect(await screen.findByText('Set up your profile')).toBeTruthy();
+});
+
+it('shows today when profile and weight exist', async () => {
+  setup({ session, profile, weight: 70 });
+  const screen = await mount();
+  expect(await screen.findByText("Today's log")).toBeTruthy();
+});

@@ -1,17 +1,4 @@
-import { Text, View, StyleSheet } from "react-native";
-
+// Placeholder entry route; the root layout redirects based on auth state.
 export default function Index() {
-  return (
-    <View style={styles.container}>
-      <Text>Edit src/app/index.tsx to edit this screen.</Text>
-    </View>
-  );
+  return null;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
