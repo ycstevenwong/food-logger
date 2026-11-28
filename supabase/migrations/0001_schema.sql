@@ -76,10 +76,12 @@ create index estimate_calls_user_day on public.estimate_calls (user_id, called_a
 create function public.is_allowed() returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select exists (
-    select 1 from public.allowed_users a
-    where a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
-  );
+  -- app_metadata is server-controlled; the email claim is only trusted for Google sign-ins.
+  select coalesce(auth.jwt() -> 'app_metadata' ->> 'provider', '') = 'google'
+    and exists (
+      select 1 from public.allowed_users a
+      where a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
+    );
 $$;
 revoke execute on function public.is_allowed() from public, anon;
 grant execute on function public.is_allowed() to authenticated;
