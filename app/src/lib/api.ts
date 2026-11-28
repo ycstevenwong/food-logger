@@ -151,23 +151,122 @@ export async function requestEstimate(body: { mealId: string } | { text: string 
   return res.data?.items ?? [];
 }
 
+interface ItemRow {
+  id?: string;
+  name: string;
+  grams: number | string;
+  kcal_100g: number | string;
+  protein_100g: number | string;
+  carbs_100g: number | string;
+  fat_100g: number | string;
+  source: MealItem['source'];
+  sg_dish_id: number | null;
+  confidence: MealItem['confidence'];
+}
+
+function toItemRow(mealId: string, it: MealItem, position: number) {
+  return {
+    meal_id: mealId,
+    name: it.name,
+    grams: it.grams,
+    kcal_100g: it.per100g.kcal,
+    protein_100g: it.per100g.proteinG,
+    carbs_100g: it.per100g.carbsG,
+    fat_100g: it.per100g.fatG,
+    source: it.source,
+    sg_dish_id: it.sgDishId,
+    confidence: it.confidence,
+    position,
+  };
+}
+
+function fromItemRow(r: ItemRow): MealItem {
+  return {
+    id: r.id,
+    name: r.name,
+    grams: Number(r.grams),
+    per100g: {
+      kcal: Number(r.kcal_100g),
+      proteinG: Number(r.protein_100g),
+      carbsG: Number(r.carbs_100g),
+      fatG: Number(r.fat_100g),
+    },
+    source: r.source,
+    sgDishId: r.sg_dish_id,
+    confidence: r.confidence,
+  };
+}
+
 export async function saveDraftItems(mealId: string, items: MealItem[]): Promise<void> {
   await call(() => supabase.from('meal_items').delete().eq('meal_id', mealId) as never);
   if (items.length === 0) return;
   await call(() =>
-    supabase.from('meal_items').insert(
-      items.map((it, i) => ({
-        meal_id: mealId,
-        name: it.name,
-        grams: it.grams,
-        kcal_100g: it.per100g.kcal,
-        protein_100g: it.per100g.proteinG,
-        carbs_100g: it.per100g.carbsG,
-        fat_100g: it.per100g.fatG,
-        source: it.source,
-        sg_dish_id: it.sgDishId,
-        confidence: it.confidence,
-        position: i,
-      })),
-    ) as never);
+    supabase.from('meal_items').insert(items.map((it, i) => toItemRow(mealId, it, i))) as never);
+}
+
+export interface Meal {
+  id: string;
+  eatenAt: Date;
+  mealType: MealType;
+  photoPath: string | null;
+  hint: string | null;
+  status: 'draft' | 'confirmed';
+}
+
+interface MealRow {
+  id: string;
+  eaten_at: string;
+  meal_type: MealType;
+  photo_path: string | null;
+  hint: string | null;
+  status: 'draft' | 'confirmed';
+}
+
+export async function getMeal(mealId: string): Promise<{ meal: Meal; items: MealItem[]; photoUrl: string | null }> {
+  const row = await call<MealRow | null>(() =>
+    supabase.from('meals').select('*').eq('id', mealId).maybeSingle() as never);
+  if (!row) throw new ApiError('Meal not found', 404, 'not_found');
+  const rows = await call<ItemRow[]>(() =>
+    supabase.from('meal_items').select('*').eq('meal_id', mealId).order('position', { ascending: true }) as never);
+  let photoUrl: string | null = null;
+  if (row.photo_path) {
+    const signed = await call<{ signedUrl: string }>(() =>
+      supabase.storage.from('meal-photos').createSignedUrl(row.photo_path as string, 3600) as never);
+    photoUrl = signed.signedUrl;
+  }
+  return {
+    meal: {
+      id: row.id,
+      eatenAt: new Date(row.eaten_at),
+      mealType: row.meal_type,
+      photoPath: row.photo_path,
+      hint: row.hint,
+      status: row.status,
+    },
+    items: (rows ?? []).map(fromItemRow),
+    photoUrl,
+  };
+}
+
+export async function confirmMeal(mealId: string, items: MealItem[], mealType: MealType): Promise<void> {
+  // Items first: a failure between the two steps leaves a draft (safe), never a
+  // confirmed meal with stale items.
+  await saveDraftItems(mealId, items);
+  await call(() =>
+    supabase.from('meals').update({ status: 'confirmed', meal_type: mealType }).eq('id', mealId) as never);
+}
+
+export async function deleteMeal(mealId: string): Promise<void> {
+  const row = await call<{ photo_path: string | null } | null>(() =>
+    supabase.from('meals').select('photo_path').eq('id', mealId).maybeSingle() as never);
+  if (row?.photo_path) {
+    // Storage first, but best-effort: an orphaned photo in a private bucket is
+    // acceptable, a meal that cannot be deleted is not. Items cascade with the row.
+    try {
+      await call(() => supabase.storage.from('meal-photos').remove([row.photo_path as string]) as never);
+    } catch {
+      // ignore; still delete the row
+    }
+  }
+  await call(() => supabase.from('meals').delete().eq('id', mealId) as never);
 }

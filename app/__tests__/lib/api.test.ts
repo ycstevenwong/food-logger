@@ -1,4 +1,4 @@
-import { ApiError, createDraftMeal, saveDraftItems, uploadMealPhoto, getProfile, isAllowed, latestWeight, requestEstimate, saveProfile } from '../../src/lib/api';
+import { ApiError, confirmMeal, createDraftMeal, deleteMeal, getMeal, saveDraftItems, uploadMealPhoto, getProfile, isAllowed, latestWeight, requestEstimate, saveProfile } from '../../src/lib/api';
 import { supabase } from '../../src/lib/supabase';
 
 jest.mock('../../src/lib/supabase', () => ({ supabase: { from: jest.fn(), rpc: jest.fn(), storage: { from: jest.fn() }, auth: { getUser: jest.fn() } } }));
@@ -150,5 +150,115 @@ describe('capture helpers', () => {
       expect(c.delete).toHaveBeenCalled();
       expect(c.insert).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('meal read/confirm/delete', () => {
+  const log: string[] = [];
+  const mk = (table: string, result: unknown) => {
+    const c: Record<string, jest.Mock> = {};
+    for (const m of ['select', 'eq', 'order', 'maybeSingle', 'delete', 'insert', 'update']) {
+      c[m] = jest.fn(() => { log.push(`${table}.${m}`); return c; });
+    }
+    (c as unknown as { then: unknown }).then = (res: (v: unknown) => unknown) => Promise.resolve(result).then(res);
+    return c;
+  };
+  const ok = (data: unknown) => ({ data, error: null, status: 200 });
+  const storage = { createSignedUrl: jest.fn(), remove: jest.fn() };
+  beforeEach(() => {
+    log.length = 0;
+    storage.createSignedUrl.mockReset();
+    storage.remove.mockReset();
+    (sb.storage.from as jest.Mock).mockReturnValue(storage);
+  });
+
+  const mealRow = { id: 'm1', eaten_at: '2026-11-28T04:00:00Z', meal_type: 'lunch', photo_path: 'u1/m1.jpg', hint: null, status: 'draft' };
+  const itemRow = {
+    id: 'i1', name: 'Rice', grams: '150', kcal_100g: '130', protein_100g: '2.7', carbs_100g: '28', fat_100g: '0.3',
+    source: 'sgfoodid', sg_dish_id: 7, confidence: 'high',
+  };
+
+  it('getMeal loads the meal, items ordered by position, and a 1h signed URL', async () => {
+    const meals = mk('meals', ok(mealRow));
+    const items = mk('meal_items', ok([itemRow]));
+    sb.from.mockImplementation(((t: string) => (t === 'meals' ? meals : items)) as never);
+    storage.createSignedUrl.mockResolvedValue({ data: { signedUrl: 'https://signed' }, error: null, status: 200 });
+    const res = await getMeal('m1');
+    expect(items.order).toHaveBeenCalledWith('position', { ascending: true });
+    expect(items.eq).toHaveBeenCalledWith('meal_id', 'm1');
+    expect(storage.createSignedUrl).toHaveBeenCalledWith('u1/m1.jpg', 3600);
+    expect(res.photoUrl).toBe('https://signed');
+    expect(res.meal).toEqual({
+      id: 'm1', eatenAt: new Date('2026-11-28T04:00:00Z'), mealType: 'lunch', photoPath: 'u1/m1.jpg', hint: null, status: 'draft',
+    });
+    expect(res.items).toEqual([{
+      id: 'i1', name: 'Rice', grams: 150, per100g: { kcal: 130, proteinG: 2.7, carbsG: 28, fatG: 0.3 },
+      source: 'sgfoodid', sgDishId: 7, confidence: 'high',
+    }]);
+  });
+
+  it('getMeal returns a null photoUrl without a photo_path', async () => {
+    sb.from.mockImplementation(((t: string) => (t === 'meals' ? mk(t, ok({ ...mealRow, photo_path: null })) : mk(t, ok([])))) as never);
+    const res = await getMeal('m1');
+    expect(res.photoUrl).toBeNull();
+    expect(storage.createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it('getMeal throws ApiError 404 not_found when no row is visible', async () => {
+    sb.from.mockImplementation(((t: string) => mk(t, ok(null))) as never);
+    await expect(getMeal('nope')).rejects.toMatchObject({ name: 'ApiError', status: 404, code: 'not_found' });
+  });
+
+  it('confirmMeal replaces items first, then marks the meal confirmed with its type', async () => {
+    const meals = mk('meals', ok(null));
+    const items = mk('meal_items', ok(null));
+    sb.from.mockImplementation(((t: string) => (t === 'meals' ? meals : items)) as never);
+    const it = fromRowItem();
+    await confirmMeal('m1', [it], 'dinner');
+    expect(log.indexOf('meal_items.insert')).toBeGreaterThan(-1);
+    expect(log.indexOf('meal_items.insert')).toBeLessThan(log.indexOf('meals.update'));
+    expect(meals.update).toHaveBeenCalledWith({ status: 'confirmed', meal_type: 'dinner' });
+    expect(meals.eq).toHaveBeenCalledWith('id', 'm1');
+  });
+
+  it('confirmMeal leaves the meal untouched when saving items fails', async () => {
+    const meals = mk('meals', ok(null));
+    const items = mk('meal_items', { data: null, error: { message: 'boom' }, status: 500 });
+    sb.from.mockImplementation(((t: string) => (t === 'meals' ? meals : items)) as never);
+    await expect(confirmMeal('m1', [fromRowItem()], 'dinner')).rejects.toMatchObject({ status: 500 });
+    expect(meals.update).not.toHaveBeenCalled();
+  });
+
+  function fromRowItem() {
+    return {
+      name: 'Rice', grams: 150, per100g: { kcal: 130, proteinG: 2.7, carbsG: 28, fatG: 0.3 },
+      source: 'sgfoodid' as const, sgDishId: 7, confidence: 'high' as const,
+    };
+  }
+
+  it('deleteMeal removes the photo then the row', async () => {
+    const meals = mk('meals', ok({ photo_path: 'u1/m1.jpg' }));
+    sb.from.mockReturnValue(meals as never);
+    storage.remove.mockImplementation(async () => { log.push('storage.remove'); return ok([]); });
+    await deleteMeal('m1');
+    expect(storage.remove).toHaveBeenCalledWith(['u1/m1.jpg']);
+    expect(log.indexOf('storage.remove')).toBeLessThan(log.indexOf('meals.delete'));
+    expect(meals.eq).toHaveBeenLastCalledWith('id', 'm1');
+  });
+
+  it('deleteMeal skips storage when there is no photo', async () => {
+    const meals = mk('meals', ok({ photo_path: null }));
+    sb.from.mockReturnValue(meals as never);
+    await deleteMeal('m1');
+    expect(storage.remove).not.toHaveBeenCalled();
+    expect(meals.delete).toHaveBeenCalled();
+  });
+
+  it('deleteMeal still deletes the row when the storage remove fails', async () => {
+    const meals = mk('meals', ok({ photo_path: 'u1/m1.jpg' }));
+    sb.from.mockReturnValue(meals as never);
+    storage.remove.mockResolvedValue({ data: null, error: { message: 'storage down' }, status: 500 });
+    await deleteMeal('m1');
+    expect(meals.delete).toHaveBeenCalled();
   });
 });
