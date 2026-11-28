@@ -1,6 +1,7 @@
 {
   "name": "food-logger",
   "private": true,
+  "type": "module",
   "scripts": {
     "supabase": "supabase",
     "test:scripts": "node --test scripts/"
