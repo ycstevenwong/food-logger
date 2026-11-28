@@ -1,2 +1,7 @@
 node_modules/
 .superpowers/
+.env*
+!.env.example
+.expo/
+supabase/.temp
+*.apk
