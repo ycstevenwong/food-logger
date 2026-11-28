@@ -30,8 +30,10 @@ Never commit `.env` files or `ANTHROPIC_API_KEY`; the latter lives only as a Sup
 
 Google is the only sign-in path (the email provider is disabled) and needs a dev build, not Expo Go.
 
-1. In Google Cloud, create a Web OAuth client and an Android OAuth client (package name + SHA-1 of your build keystore). Enable the Google provider in Supabase (Auth > Providers) with the Web client ID/secret.
+1. In Google Cloud, create a Web OAuth client and an Android OAuth client (package name + SHA-1 of your build keystore). Then enable the Google provider in Supabase (Auth > Providers) with the Web client ID/secret.
 2. Set `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (the Web client ID) in `app/.env`.
+
+   Local dev builds sign in against the **hosted** project: the local `supabase/config.jsonc` has no Google provider block, so Google sign-in cannot work against the local stack. Point `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `app/.env` at the hosted project when testing sign-in on a device. The local stack is for the SQL and function test suites.
 3. Build and run the dev client: `cd app && npx expo run:android`.
 4. Allow your account (emails must be lowercase), e.g. in the Supabase SQL editor or `psql`:
 
@@ -47,12 +49,12 @@ Run these yourself; they need your Supabase, Google, Anthropic and Expo accounts
 
 1. **Create the hosted project** in the Supabase dashboard. Note the project ref, URL and anon key (Settings > API).
 2. **Link and push the schema.** `npx supabase link --project-ref <ref>` then `npx supabase db push` (applies `supabase/migrations`).
-3. **Load the SG dish data.** Run `supabase/seed.sql` against the remote database: paste it in the SQL editor, or `psql "<connection string>" -f supabase/seed.sql`. Without it, dish matching finds nothing.
-4. **Auth providers (dashboard, Authentication > Providers).** Disable Email (local `config.jsonc` does not apply to hosted auth, so email sign-in stays open until you do this). Enable Google with the Web client ID and secret from step 8.
-5. **Allow yourself.** In the SQL editor: `insert into allowed_users(email) values ('you@gmail.com');` The email must be lowercase.
-6. **Deploy the estimate function.** `npx supabase functions deploy estimate`, then `npx supabase secrets set ANTHROPIC_API_KEY=<key>`. The key lives only as a function secret.
-7. **Cap spend.** In the Anthropic Console, set a **$10/month** spend limit for the key's workspace. The per-user daily cap of 30 calls is enforced in the function, but this is the hard backstop.
-8. **Google Cloud OAuth.** Create a Web client (its ID goes in Supabase and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`) and an Android client for package `com.foodlogger.personal`. Register the debug SHA-1 (dev builds) and the release SHA-1 (`npx eas-cli credentials -p android`, shown for the build keystore) on the Android client; a missing SHA-1 makes sign-in fail with a developer error.
+3. **Load the SG dish data (run once).** Run `supabase/seed.sql` against the remote database: paste it in the SQL editor, or `psql "<connection string>" -f supabase/seed.sql`. Without it, dish matching finds nothing. Run it only once: it is a plain insert, so running it again duplicates every dish.
+4. **Google Cloud OAuth.** Create a Web client (its ID goes in Supabase and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`) and an Android client for package `com.foodlogger.personal`. Register the debug SHA-1 (dev builds) and the release SHA-1 (`npx eas-cli credentials -p android`, shown for the build keystore) on the Android client; a missing SHA-1 makes sign-in fail with a developer error.
+5. **Auth providers (dashboard, Authentication > Providers).** Disable Email (local `config.jsonc` does not apply to hosted auth, so email sign-in stays open until you do this). Enable Google with the Web client ID and secret from step 4.
+6. **Allow yourself.** In the SQL editor: `insert into allowed_users(email) values ('you@gmail.com');` The email must be lowercase.
+7. **Deploy the estimate function.** `npx supabase functions deploy estimate`, then `npx supabase secrets set ANTHROPIC_API_KEY=<key>`. The key lives only as a function secret.
+8. **Cap spend.** In the Anthropic Console, set a **$10/month** spend limit for the key's workspace. The per-user daily cap of 30 calls is enforced in the function, but this is the hard backstop.
 9. **Verify auth is enforced.** Without a JWT the function must return 401:
    ```sh
    curl -i -X POST https://<ref>.supabase.co/functions/v1/estimate -H 'Content-Type: application/json' -d '{}'
@@ -63,14 +65,17 @@ Run these yourself; they need your Supabase, Google, Anthropic and Expo accounts
       -H "Authorization: Bearer $JWT" -H "apikey: <anon key>" -H 'Content-Type: application/json' \
       -d '{"mealId":"<draft meal id>"}'
     ```
-    Check the request body shape against `supabase/functions/estimate` before running. Expect 200 with dishes and macros; this proves the model call and storage access work end to end.
-11. **Build the APK.** `eas.json` holds `EXPO_PUBLIC_*` placeholders only. Put the real values in EAS environment variables (`npx eas-cli env:create`) or replace them locally without committing. Then:
+    The `mealId` must be a meal with a photo, owned by the JWT's user (its photo is stored at `<user id>/<meal id>.jpg`); anything else returns 404. Expect 200 with dishes and macros; this proves the model call and storage access work end to end.
+11. **Build the APK.** `eas.json` holds no `EXPO_PUBLIC_*` values; the `preview` profile reads the EAS `preview` environment (and `development` reads `development`). Create the variables there once:
     ```sh
     cd app
     npx eas-cli login
+    npx eas-cli env:create --environment preview --name EXPO_PUBLIC_SUPABASE_URL --value https://<ref>.supabase.co
+    npx eas-cli env:create --environment preview --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value <anon key>
+    npx eas-cli env:create --environment preview --name EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID --value <web client id>
     npx eas-cli build -p android --profile preview
     ```
-    Open the build URL on the phone and install the APK. Use `--profile development` for a dev client.
+    Open the build URL on the phone and install the APK. For a dev client, create the same three variables with `--environment development` and build with `--profile development`.
 12. **Phone check list.**
     - Sign in with Google; confirm the profile onboarding appears.
     - Photograph a real meal, confirm it, and see the totals on Today.
