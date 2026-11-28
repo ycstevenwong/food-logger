@@ -194,7 +194,7 @@ food-logger/
   - `meal_items(id uuid pk, meal_id uuid references meals on delete cascade, user_id, name text, grams numeric check (grams > 0 and grams <= 5000), kcal_100g, protein_100g, carbs_100g, fat_100g numeric, source text, sg_dish_id bigint null references sg_dishes, confidence text null, position int)`
   - `sg_dishes(id bigint identity pk, name text, aliases text[], serving_g numeric, kcal_100g, protein_100g, carbs_100g, fat_100g numeric)`
   - `estimate_calls(id bigint identity pk, user_id, called_at timestamptz default now())`
-- Produces functions: `is_allowed() returns boolean` (security definer; `auth.jwt()->>'email'` in `allowed_users`); `match_dish(q text) returns table(id bigint, name text, score real)` — best match across `name` and `aliases` by `pg_trgm` `similarity`, only rows with score ≥ **0.45**, max 1 row.
+- Produces functions: `is_allowed() returns boolean` (security definer; `auth.jwt()->>'email'` in `allowed_users`); `match_dish(q text) returns table(id bigint, name text, score real)` — best match across `name` and `aliases` by `pg_trgm` `similarity`, only rows with score ≥ **0.7** (amended after final review: was 0.45; raised in `0003_match_threshold.sql`), max 1 row.
 - Storage: private bucket `meal-photos`; policies allow `is_allowed()` users to read/write objects whose first path segment equals `auth.uid()::text`.
 - RLS on every user table: `using (user_id = auth.uid() and is_allowed())`, same `with check`. `sg_dishes`: select for authenticated + `is_allowed()`; no client writes. `estimate_calls`: no client access (service role only).
 

@@ -1,0 +1,13 @@
+{
+  "name": "food-logger",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "supabase": "supabase",
+    "test:scripts": "node --test scripts/"
+  },
+  "devDependencies": {
+    "deno": "^2.9.6",
+    "supabase": "^3.4.0"
+  }
+}

@@ -34,6 +34,7 @@ Audience: single user (Singapore, Android) at first. Widen to friends later if i
 1. Claude identifies each item on the plate (multi-dish: e.g. economy rice → rice, sweet & sour pork, cabbage, egg) with a portion estimate.
 2. App code (not the prompt) matches each item name against the **SG FoodID dish table**. Match → use HPB nutrition values scaled by portion. No match → use Claude's own macro estimate.
    - The table is *not* embedded in the prompt (would multiply cost).
+   - A match requires a `pg_trgm` similarity of at least **0.7** against the dish name or an alias (amended after final review; was 0.45, which matched unrelated dishes).
 3. Result goes to the confirm screen.
 
 ### Confirm screen
