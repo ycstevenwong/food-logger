@@ -453,7 +453,7 @@ Japanese stir fried beef slices,Japanese stir fried beef slices|japanese stir fr
 Kacang pool,Kacang pool|kacang pool,325,128,5.9,4.6,9.6,F14080016
 Kambing goreng,Kambing goreng|kambing goreng,100,273,34,1.1,14.68,F06060005
 Kambing soup,Kambing soup|kambing soup,463,75,6.98,3.68,3.58,F06060006
-Kaya and butter toast,Kaya and butter toast|kaya and butter toast,94,400,6.5,43.25,21.85,F05020057
+Kaya and butter toast,Kaya and butter toast|kaya and butter toast|kaya toast,94,400,6.5,43.25,21.85,F05020057
 Kaya bun,Kaya bun|kaya bun,57,319,7.72,47.54,10.4,F05020058
 Kaya butter steamed bread,Kaya butter steamed bread|kaya butter steamed bread,150,290,5.9,40.6,11.51,F05020059
 Kee chang,Kee chang|kee chang|alkaline dumpling,96,171,2.8,38.95,0.4,F05100062
@@ -658,7 +658,7 @@ Plain fried beehoon,Plain fried beehoon|plain fried beehoon,238,140,2.36,26.05,2
 Plain fried rice,Plain fried rice|plain fried rice|fried rice plain,300,162,5.88,19.73,6.59,F05100103
 Plain fried yellow noodles,Plain fried yellow noodles|plain fried yellow noodles,240,141,4.5,22.7,3.6,F05060097
 Plain omelette,Plain omelette|plain omelette,24,165,12.2,0,13.1,F01050010
-"Plain prata (2 pc, with curry)","Plain prata (2 pc, with curry)|plain prata (2 pc, with curry)|plain prata 2 pc with curry|plain prata",535,185,4.7,22,8.12,F05020082
+"Plain prata (2 pc, with curry)","Plain prata (2 pc, with curry)|plain prata (2 pc, with curry)|plain prata 2 pc with curry|plain prata|roti prata|prata",535,185,4.7,22,8.12,F05020082
 Png kueh,Png kueh|png kueh,124,208,3.1,35.47,5.95,F11090044
 Pomfret korma,Pomfret korma|pomfret korma,100,116,5.6,2.8,9.1,F03020020
 Pomfret tandoori,Pomfret tandoori|pomfret tandoori,100,149,21.3,1.3,6.5,F03020021
@@ -693,7 +693,7 @@ Pork tacos,Pork tacos|pork tacos,95,196,13.62,12.77,9.6,F05020087
 Pork wanton in chilli vinaigrette noodles (dry),Pork wanton in chilli vinaigrette noodles (dry)|pork wanton in chilli vinaigrette noodles (dry)|pork wanton in chilli vinaigrette noodles dry|pork wanton in chilli vinaigrette noodles,511,192,7.7,20.65,8.7,F05060103
 Potato bhaji,Potato bhaji|potato bhaji,100,246,5.8,19.7,15.9,F11090045
 Potato wedges,Potato wedges|potato wedges,119,194,3.01,20.34,11.16,F14060011
-"Prata (caramel sauce, vanilla ice cream, speculoos)","Prata (caramel sauce, vanilla ice cream, speculoos)|prata (caramel sauce, vanilla ice cream, speculoos)|prata caramel sauce vanilla ice cream speculoos|prata",141,288,4.8,45.19,9.8,F05020088
+"Prata (caramel sauce, vanilla ice cream, speculoos)","Prata (caramel sauce, vanilla ice cream, speculoos)|prata (caramel sauce, vanilla ice cream, speculoos)|prata caramel sauce vanilla ice cream speculoos",141,288,4.8,45.19,9.8,F05020088
 "Prata (chicken luncheon meat, chicken floss, cheese, egg)","Prata (chicken luncheon meat, chicken floss, cheese, egg)|prata (chicken luncheon meat, chicken floss, cheese, egg)|prata chicken luncheon meat chicken floss cheese egg",398,364,18.2,19.16,23.8,F05020089
 Prata (egg),Prata (egg)|prata (egg)|prata egg,119,266,10.95,28.01,11.05,F05020090
 "Prata (egg, onion)","Prata (egg, onion)|prata (egg, onion)|prata egg onion",177,220,8.16,22.68,10.76,F05020091
