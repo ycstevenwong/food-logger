@@ -2,6 +2,8 @@ import { assert, assertEquals } from 'jsr:@std/assert@1';
 import {
   type Deps,
   estimate,
+  isOwnPhotoPath,
+  MAX_TEXT,
   type ModelItem,
   type ModelRequest,
   sgtDayStart,
@@ -166,4 +168,37 @@ Deno.test('sgtDayStart: 15:59Z is still the same SGT day', () => {
     '2026-11-27T16:00:00.000Z',
   );
   assert(true);
+});
+
+Deno.test('null and non-object model items are skipped', async () => {
+  const { deps } = makeDeps({
+    callModel: () =>
+      Promise.resolve([null, 'x', 7, chickenRice] as unknown as ModelItem[]),
+  });
+  const r = await estimate(textInput, deps);
+  assertEquals(r.status, 200);
+  if (r.status !== 200) return;
+  assertEquals(r.items.length, 1);
+  assertEquals(r.items[0].name, 'chicken rice');
+});
+
+Deno.test('photo hint is capped at MAX_TEXT', async () => {
+  const { deps, calls } = makeDeps();
+  await estimate(
+    { userId: 'u1', mode: 'photo', photoPath: 'u1/m.jpg', hint: 'a'.repeat(MAX_TEXT + 500) },
+    deps,
+  );
+  assertEquals(MAX_TEXT, 2000);
+  assertEquals(calls.model[0].text.length, MAX_TEXT);
+});
+
+Deno.test('isOwnPhotoPath accepts only exactly {userId}/{mealId}.jpg', () => {
+  assertEquals(isOwnPhotoPath('u1/m1.jpg', 'u1', 'm1'), true);
+  assertEquals(isOwnPhotoPath('u1/../u2/m1.jpg', 'u1', 'm1'), false);
+  assertEquals(isOwnPhotoPath('u1/../u2/x.jpg', 'u1', 'm1'), false);
+  assertEquals(isOwnPhotoPath('u1/m2.jpg', 'u1', 'm1'), false);
+  assertEquals(isOwnPhotoPath('u2/m1.jpg', 'u1', 'm1'), false);
+  assertEquals(isOwnPhotoPath('u1/m1.jpg/../x.jpg', 'u1', 'm1'), false);
+  assertEquals(isOwnPhotoPath('u1/m1.png', 'u1', 'm1'), false);
+  assertEquals(isOwnPhotoPath(null, 'u1', 'm1'), false);
 });

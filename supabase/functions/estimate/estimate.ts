@@ -2,6 +2,7 @@
 
 export const DAILY_CAP = 30;
 export const MAX_GRAMS = 5000;
+export const MAX_TEXT = 2000; // cap on user text and photo hints sent to the model
 const SGT_OFFSET_MS = 8 * 60 * 60 * 1000; // Singapore is fixed UTC+8, no DST
 
 // Duplicated from app/src/core/types.ts (Deno cannot import from app/).
@@ -60,6 +61,11 @@ export function sgtDayStart(now: Date): Date {
   return new Date(Math.floor(sgt / dayMs) * dayMs - SGT_OFFSET_MS);
 }
 
+/** A meal's photo must live exactly at `{userId}/{mealId}.jpg`; anything else is rejected. */
+export function isOwnPhotoPath(path: unknown, userId: string, mealId: string): boolean {
+  return typeof path === 'string' && path === `${userId}/${mealId}.jpg`;
+}
+
 const CONFIDENCES = ['low', 'medium', 'high'] as const;
 
 function num(v: unknown): number {
@@ -77,7 +83,7 @@ export async function estimate(input: EstimateInput, deps: Deps): Promise<Estima
     } catch {
       return { status: 404, error: 'meal_or_photo_not_found' };
     }
-    req = { image, text: input.hint ?? '' };
+    req = { image, text: (input.hint ?? '').slice(0, MAX_TEXT) };
   }
 
   try {
@@ -99,6 +105,7 @@ export async function estimate(input: EstimateInput, deps: Deps): Promise<Estima
 
   const items: MealItem[] = [];
   for (const m of modelItems) {
+    if (m === null || typeof m !== 'object') continue;
     if (typeof m.grams !== 'number' || !Number.isFinite(m.grams) || m.grams <= 0) continue;
     if (typeof m.name !== 'string' || m.name.trim() === '') continue;
     const grams = Math.min(m.grams, MAX_GRAMS);

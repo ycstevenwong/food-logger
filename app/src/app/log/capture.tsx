@@ -69,6 +69,7 @@ export default function Capture() {
           multiline
           value={text}
           onChangeText={setText}
+          maxLength={2000}
           editable={!busy}
           style={{ borderWidth: 1, borderRadius: 8, padding: 8, minHeight: 80 }}
         />
@@ -78,6 +79,7 @@ export default function Capture() {
         placeholder="Optional hint (e.g. less rice)"
         value={hint}
         onChangeText={setHint}
+        maxLength={2000}
         editable={!busy}
         style={{ borderWidth: 1, borderRadius: 8, padding: 8 }}
       />

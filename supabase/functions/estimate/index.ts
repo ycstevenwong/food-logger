@@ -4,12 +4,12 @@ import {
   type Deps,
   estimate,
   type EstimateInput,
+  isOwnPhotoPath,
+  MAX_TEXT,
   type ModelItem,
   type ModelRequest,
   sgtDayStart,
 } from './estimate.ts';
-
-const MAX_TEXT = 2000;
 
 const SYSTEM_PROMPT =
   `You estimate the nutrition of meals eaten in Singapore from a photo and/or a text description.
@@ -90,7 +90,7 @@ async function callModel(req: ModelRequest): Promise<ModelItem[]> {
 
   const response = await client.beta.messages.create({
     model: 'claude-opus-5-5',
-    max_tokens: 4096,
+    max_tokens: 16000, // thinking counts toward max_tokens on Opus 5.5
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     system: SYSTEM_PROMPT,
@@ -157,7 +157,7 @@ Deno.serve(async (req) => {
       .eq('id', b.mealId)
       .maybeSingle();
     const path = meal?.photo_path as string | null | undefined;
-    if (!meal || !path || path.split('/')[0] !== userId) {
+    if (!meal || !path || !isOwnPhotoPath(path, userId, b.mealId)) {
       return json(404, { error: 'meal_or_photo_not_found' });
     }
     input = { userId, mode: 'photo', photoPath: path, hint: (meal.hint as string | null) ?? null };
