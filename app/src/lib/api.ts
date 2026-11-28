@@ -208,6 +208,7 @@ export interface Meal {
   mealType: MealType;
   photoPath: string | null;
   hint: string | null;
+  inputText: string | null;
   status: 'draft' | 'confirmed';
 }
 
@@ -217,6 +218,7 @@ interface MealRow {
   meal_type: MealType;
   photo_path: string | null;
   hint: string | null;
+  input_text: string | null;
   status: 'draft' | 'confirmed';
 }
 
@@ -242,6 +244,7 @@ function toMeal(row: MealRow): Meal {
     mealType: row.meal_type,
     photoPath: row.photo_path,
     hint: row.hint,
+    inputText: row.input_text ?? null,
     status: row.status,
   };
 }

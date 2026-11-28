@@ -175,7 +175,7 @@ describe('meal read/confirm/delete', () => {
     (sb.storage.from as jest.Mock).mockReturnValue(storage);
   });
 
-  const mealRow = { id: 'm1', eaten_at: '2026-11-28T04:00:00Z', meal_type: 'lunch', photo_path: 'u1/m1.jpg', hint: null, status: 'draft' };
+  const mealRow = { id: 'm1', eaten_at: '2026-11-28T04:00:00Z', meal_type: 'lunch', photo_path: 'u1/m1.jpg', hint: null, input_text: null, status: 'draft' };
   const itemRow = {
     id: 'i1', name: 'Rice', grams: '150', kcal_100g: '130', protein_100g: '2.7', carbs_100g: '28', fat_100g: '0.3',
     source: 'sgfoodid', sg_dish_id: 7, confidence: 'high',
@@ -192,7 +192,7 @@ describe('meal read/confirm/delete', () => {
     expect(storage.createSignedUrl).toHaveBeenCalledWith('u1/m1.jpg', 3600);
     expect(res.photoUrl).toBe('https://signed');
     expect(res.meal).toEqual({
-      id: 'm1', eatenAt: new Date('2026-11-28T04:00:00Z'), mealType: 'lunch', photoPath: 'u1/m1.jpg', hint: null, status: 'draft',
+      id: 'm1', eatenAt: new Date('2026-11-28T04:00:00Z'), mealType: 'lunch', photoPath: 'u1/m1.jpg', hint: null, inputText: null, status: 'draft',
     });
     expect(res.items).toEqual([{
       id: 'i1', name: 'Rice', grams: 150, per100g: { kcal: 130, proteinG: 2.7, carbsG: 28, fatG: 0.3 },
@@ -281,7 +281,7 @@ describe('listMealsForDay', () => {
     (sb.storage.from as jest.Mock).mockReturnValue(storage);
   });
   const row = (id: string, eaten: string, photo: string | null, items: unknown[] = []) => ({
-    id, eaten_at: eaten, meal_type: 'lunch', photo_path: photo, hint: null, status: 'draft', meal_items: items,
+    id, eaten_at: eaten, meal_type: 'lunch', photo_path: photo, hint: null, input_text: null, status: 'draft', meal_items: items,
   });
   const itemRow = (id: string, position: number) => ({
     id, position, name: id, grams: '100', kcal_100g: '100', protein_100g: '1', carbs_100g: '2', fat_100g: '3',

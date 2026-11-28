@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { applyMultiplier, itemTotals, manualItem, setGrams, sumTotals } from '../../../core/portions';
 import type { MealItem, MealType } from '../../../core/types';
-import { confirmMeal, deleteMeal, getMeal, type ApiError } from '../../../lib/api';
+import { confirmMeal, deleteMeal, getMeal, requestEstimate, saveDraftItems, type ApiError, type Meal } from '../../../lib/api';
 
 const TODAY = '/(tabs)/today' as const;
 const MEAL_TYPES: { value: MealType; label: string }[] = [
@@ -19,6 +19,12 @@ const MULTIPLIERS: { value: 0.5 | 1 | 1.5 | 2; label: string }[] = [
   { value: 2, label: '2×' },
 ];
 const BADGES = { sgfoodid: 'HPB', claude: 'Estimate', manual: 'Manual' } as const;
+const CAP_MESSAGE = "You've reached today's limit of 30 estimates. Try again tomorrow.";
+const ESTIMATE_ERRORS: Record<string, string> = {
+  model_failed: 'The estimator could not read this meal. Please try again.',
+  meal_or_photo_not_found: 'The photo was not found. Please try again.',
+  network: 'No connection. Check your network and retry.',
+};
 
 // `base` is the item's grams at load time; it is kept per row (by stable key) so
 // removing an item never shifts another item's multiplier base.
@@ -41,6 +47,10 @@ export default function ConfirmMeal() {
   const [rows, setRows] = useState<Row[]>([]);
   const [mealType, setMealType] = useState<MealType>('lunch');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [meal, setMeal] = useState<Meal | null>(null);
+  const [estimating, setEstimating] = useState(false);
+  // Once an estimate came back empty or hit the daily cap, stop offering it on this visit.
+  const [estimateOff, setEstimateOff] = useState(false);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +63,7 @@ export default function ConfirmMeal() {
       const res = await getMeal(mealId);
       setRows(res.items.map((item) => ({ key: nextKey.current++, item, base: item.grams })));
       setMealType(res.meal.mealType);
+      setMeal(res.meal);
       setPhotoUrl(res.photoUrl);
       setStatus('ready');
     } catch (e) {
@@ -100,6 +111,45 @@ export default function ConfirmMeal() {
   };
 
   const save = () => run(() => confirmMeal(mealId, rows.map((r) => r.item), mealType), 'Could not save this meal.');
+
+  // A draft with no items may be one whose estimate never ran or never finished
+  // (e.g. the user left the capture screen). Offer to run it from here.
+  const canEstimate = !estimateOff && meal?.status === 'draft' && rows.length === 0
+    && (!!meal.photoPath || !!meal.inputText);
+
+  const estimateNow = async () => {
+    if (inFlight.current || !meal) return;
+    inFlight.current = true;
+    setBusy(true);
+    setEstimating(true);
+    setError(null);
+    let reload = false;
+    try {
+      const body = meal.photoPath
+        ? { mealId }
+        : { text: meal.hint ? `${meal.inputText}\n${meal.hint}` : (meal.inputText as string) };
+      const items = await requestEstimate(body);
+      if (items.length === 0) {
+        setEstimateOff(true);
+      } else {
+        await saveDraftItems(mealId, items);
+        reload = true;
+      }
+    } catch (e) {
+      const err = e as ApiError;
+      if (err.status === 429 && err.code === 'daily_cap') {
+        setEstimateOff(true);
+        setError(CAP_MESSAGE);
+      } else {
+        setError(ESTIMATE_ERRORS[err.code] ?? `Could not estimate this meal.${e instanceof Error ? ` (${e.message})` : ''}`);
+      }
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+      setEstimating(false);
+    }
+    if (reload) await load();
+  };
 
   const discard = () => {
     if (inFlight.current) return;
@@ -160,6 +210,26 @@ export default function ConfirmMeal() {
       </View>
 
       {rows.length === 0 && <Text>No items found — add one</Text>}
+
+      {canEstimate && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => void estimateNow()}
+            style={{ borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, opacity: busy ? 0.4 : 1 }}
+          >
+            <Text style={{ fontWeight: '600' }}>Estimate</Text>
+          </Pressable>
+          {estimating && (
+            <>
+              <ActivityIndicator accessibilityLabel="Estimating" />
+              <Text>Estimating…</Text>
+            </>
+          )}
+        </View>
+      )}
 
       {rows.map(({ key, item, base }) => (
         <View key={key} style={{ borderWidth: 1, borderRadius: 8, padding: 10, gap: 6 }}>

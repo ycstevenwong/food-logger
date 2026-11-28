@@ -32,7 +32,7 @@ const item = (kcal: number, p: number, c: number, f: number): MealItem => ({
   name: 'x', grams: 100, per100g: { kcal, proteinG: p, carbsG: c, fatG: f }, source: 'manual', sgDishId: null, confidence: null,
 });
 const meal = (id: string, status: 'draft' | 'confirmed', hour: number, mealType: api.Meal['mealType'] = 'lunch'): api.Meal => ({
-  id, eatenAt: new Date(2026, 10, 28, hour, 5), mealType, photoPath: null, hint: null, status,
+  id, eatenAt: new Date(2026, 10, 28, hour, 5), mealType, photoPath: null, hint: null, inputText: null, status,
 });
 
 const rows = [

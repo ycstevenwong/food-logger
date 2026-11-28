@@ -9,6 +9,8 @@ jest.mock('../../src/lib/api', () => ({
   getMeal: jest.fn(),
   confirmMeal: jest.fn(),
   deleteMeal: jest.fn(),
+  requestEstimate: jest.fn(),
+  saveDraftItems: jest.fn(),
 }));
 jest.mock('../../src/lib/supabase', () => ({ supabase: {} }));
 const mockReplace = jest.fn();
@@ -28,7 +30,7 @@ const egg: MealItem = {
   source: 'claude', sgDishId: null, confidence: 'low',
 };
 const meal = (over: Partial<api.Meal> = {}): api.Meal => ({
-  id: 'm1', eatenAt: new Date(2026, 10, 28, 12), mealType: 'lunch', photoPath: 'u/m1.jpg', hint: null, status: 'draft', ...over,
+  id: 'm1', eatenAt: new Date(2026, 10, 28, 12), mealType: 'lunch', photoPath: 'u/m1.jpg', hint: null, inputText: null, status: 'draft', ...over,
 });
 
 function load(items: MealItem[], m = meal(), photoUrl: string | null = 'https://signed/photo.jpg') {
@@ -265,4 +267,103 @@ it('shows a retryable error for other load failures', async () => {
   expect(await screen.findByText(/Could not load/)).toBeTruthy();
   await fireEvent.press(screen.getByText('Retry'));
   expect(await screen.findByText('Chicken rice')).toBeTruthy();
+});
+
+describe('re-estimating a stranded draft', () => {
+  const estimateButton = () => screen.queryByRole('button', { name: 'Estimate' });
+
+  it('a zero-item photo draft shows Estimate; pressing it estimates, saves and renders the items', async () => {
+    mocked.getMeal
+      .mockResolvedValueOnce({ meal: meal(), items: [], photoUrl: null })
+      .mockResolvedValueOnce({ meal: meal(), items: [rice], photoUrl: null });
+    mocked.requestEstimate.mockResolvedValue([rice]);
+    mocked.saveDraftItems.mockResolvedValue(undefined);
+    await render(<Confirm />);
+    expect(await screen.findByText('No items found — add one')).toBeTruthy();
+    await fireEvent.press(estimateButton()!);
+    expect(await screen.findByText('Chicken rice')).toBeTruthy();
+    expect(mocked.requestEstimate).toHaveBeenCalledWith({ mealId: 'm1' });
+    expect(mocked.saveDraftItems).toHaveBeenCalledWith('m1', [rice]);
+    expect(mocked.getMeal).toHaveBeenCalledTimes(2);
+    expect(estimateButton()).toBeNull();
+  });
+
+  it('shows progress and disables the buttons while estimating', async () => {
+    load([], meal());
+    let resolve!: (items: MealItem[]) => void;
+    mocked.requestEstimate.mockReturnValue(new Promise((r) => { resolve = r; }));
+    await render(<Confirm />);
+    await fireEvent.press((await screen.findByRole('button', { name: 'Estimate' })));
+    expect(screen.getByText('Estimating…')).toBeTruthy();
+    expect(estimateButton()!.props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Discard' }).props.accessibilityState.disabled).toBe(true);
+    await act(async () => { resolve([]); });
+    expect(screen.queryByText('Estimating…')).toBeNull();
+  });
+
+  it('a text draft re-sends the text plus hint', async () => {
+    load([], meal({ photoPath: null, inputText: '2 slices kaya toast', hint: 'no butter' }), null);
+    mocked.requestEstimate.mockResolvedValue([]);
+    await render(<Confirm />);
+    await fireEvent.press((await screen.findByRole('button', { name: 'Estimate' })));
+    await waitFor(() => expect(mocked.requestEstimate).toHaveBeenCalledWith({ text: '2 slices kaya toast\nno butter' }));
+  });
+
+  it('a text draft without a hint sends the text alone', async () => {
+    load([], meal({ photoPath: null, inputText: 'kopi o' }), null);
+    mocked.requestEstimate.mockResolvedValue([]);
+    await render(<Confirm />);
+    await fireEvent.press((await screen.findByRole('button', { name: 'Estimate' })));
+    await waitFor(() => expect(mocked.requestEstimate).toHaveBeenCalledWith({ text: 'kopi o' }));
+  });
+
+  it('an empty estimate keeps the empty state and stops offering Estimate', async () => {
+    load([], meal());
+    mocked.requestEstimate.mockResolvedValue([]);
+    await render(<Confirm />);
+    await fireEvent.press((await screen.findByRole('button', { name: 'Estimate' })));
+    await waitFor(() => expect(estimateButton()).toBeNull());
+    expect(screen.getByText('No items found — add one')).toBeTruthy();
+    expect(mocked.saveDraftItems).not.toHaveBeenCalled();
+  });
+
+  it('a 429 daily_cap shows the cap message and hides the button', async () => {
+    load([], meal());
+    mocked.requestEstimate.mockRejectedValue(new api.ApiError('cap', 429, 'daily_cap'));
+    await render(<Confirm />);
+    await fireEvent.press((await screen.findByRole('button', { name: 'Estimate' })));
+    expect(await screen.findByText(/today's limit of 30 estimates/)).toBeTruthy();
+    expect(estimateButton()).toBeNull();
+    expect(mocked.saveDraftItems).not.toHaveBeenCalled();
+  });
+
+  it('other errors show the error and keep the button for a retry', async () => {
+    load([], meal());
+    mocked.requestEstimate
+      .mockRejectedValueOnce(new api.ApiError('bad', 502, 'model_failed'))
+      .mockResolvedValueOnce([rice]);
+    mocked.saveDraftItems.mockResolvedValue(undefined);
+    await render(<Confirm />);
+    await fireEvent.press((await screen.findByRole('button', { name: 'Estimate' })));
+    expect(await screen.findByText(/could not read this meal/)).toBeTruthy();
+    expect(estimateButton()!.props.accessibilityState.disabled).toBe(false);
+    mocked.getMeal.mockResolvedValue({ meal: meal(), items: [rice], photoUrl: null });
+    await fireEvent.press(estimateButton()!);
+    expect(await screen.findByText('Chicken rice')).toBeTruthy();
+    expect(mocked.requestEstimate).toHaveBeenCalledTimes(2);
+  });
+
+  it('a confirmed meal with zero items does not offer Estimate', async () => {
+    load([], meal({ status: 'confirmed' }));
+    await render(<Confirm />);
+    expect(await screen.findByText('No items found — add one')).toBeTruthy();
+    expect(estimateButton()).toBeNull();
+  });
+
+  it('a draft with items does not offer Estimate', async () => {
+    load([rice]);
+    await render(<Confirm />);
+    expect(await screen.findByText('Chicken rice')).toBeTruthy();
+    expect(estimateButton()).toBeNull();
+  });
 });
