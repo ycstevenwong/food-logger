@@ -176,6 +176,10 @@ export default function Profile() {
 
       {status && <Text>{status}</Text>}
 
+      <Pressable accessibilityRole="link" onPress={() => router.push('/about')}>
+        <Text style={styles.linkText}>About and data sources</Text>
+      </Pressable>
+
       {targets && (
         <View style={styles.targets}>
           <Text style={styles.title}>{targets.kcal} kcal</Text>
@@ -203,5 +207,6 @@ const styles = StyleSheet.create({
   button: { backgroundColor: '#208AEF', padding: 12, borderRadius: 8, alignItems: 'center' },
   buttonOff: { opacity: 0.4 },
   buttonText: { color: 'white', fontWeight: '600' },
+  linkText: { color: '#208AEF', textDecorationLine: 'underline' },
   targets: { gap: 4, paddingTop: 8 },
 });

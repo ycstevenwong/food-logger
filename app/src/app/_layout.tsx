@@ -99,6 +99,7 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="log/capture" />
           <Stack.Screen name="log/confirm/[mealId]" />
+          <Stack.Screen name="about" />
         </Stack.Protected>
       </Stack>
     </GateContext.Provider>

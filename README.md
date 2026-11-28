@@ -40,3 +40,40 @@ Google is the only sign-in path (the email provider is disabled) and needs a dev
    ```
 
 Signed-in users not on the list see a "not allowed" screen with a sign-out button.
+
+## Deploy runbook
+
+Run these yourself; they need your Supabase, Google, Anthropic and Expo accounts. Do the local steps in "Google sign-in and allowlist" above for dev builds; this section covers the hosted setup. Run `npx supabase ...` from the repo root.
+
+1. **Create the hosted project** in the Supabase dashboard. Note the project ref, URL and anon key (Settings > API).
+2. **Link and push the schema.** `npx supabase link --project-ref <ref>` then `npx supabase db push` (applies `supabase/migrations`).
+3. **Load the SG dish data.** Run `supabase/seed.sql` against the remote database: paste it in the SQL editor, or `psql "<connection string>" -f supabase/seed.sql`. Without it, dish matching finds nothing.
+4. **Auth providers (dashboard, Authentication > Providers).** Disable Email (local `config.jsonc` does not apply to hosted auth, so email sign-in stays open until you do this). Enable Google with the Web client ID and secret from step 8.
+5. **Allow yourself.** In the SQL editor: `insert into allowed_users(email) values ('you@gmail.com');` The email must be lowercase.
+6. **Deploy the estimate function.** `npx supabase functions deploy estimate`, then `npx supabase secrets set ANTHROPIC_API_KEY=<key>`. The key lives only as a function secret.
+7. **Cap spend.** In the Anthropic Console, set a **$10/month** spend limit for the key's workspace. The per-user daily cap of 30 calls is enforced in the function, but this is the hard backstop.
+8. **Google Cloud OAuth.** Create a Web client (its ID goes in Supabase and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`) and an Android client for package `com.foodlogger.personal`. Register the debug SHA-1 (dev builds) and the release SHA-1 (`npx eas-cli credentials -p android`, shown for the build keystore) on the Android client; a missing SHA-1 makes sign-in fail with a developer error.
+9. **Verify auth is enforced.** Without a JWT the function must return 401:
+   ```sh
+   curl -i -X POST https://<ref>.supabase.co/functions/v1/estimate -H 'Content-Type: application/json' -d '{}'
+   ```
+10. **First real estimate (deferred from Task 6).** Sign in to a dev build, create a draft meal with a chicken-rice photo, then call the function with your own JWT. Get the JWT from a temporary `console.log((await supabase.auth.getSession()).data.session?.access_token)` in the app (remove it afterwards), then:
+    ```sh
+    curl -i -X POST https://<ref>.supabase.co/functions/v1/estimate \
+      -H "Authorization: Bearer $JWT" -H "apikey: <anon key>" -H 'Content-Type: application/json' \
+      -d '{"mealId":"<draft meal id>"}'
+    ```
+    Check the request body shape against `supabase/functions/estimate` before running. Expect 200 with dishes and macros; this proves the model call and storage access work end to end.
+11. **Build the APK.** `eas.json` holds `EXPO_PUBLIC_*` placeholders only. Put the real values in EAS environment variables (`npx eas-cli env:create`) or replace them locally without committing. Then:
+    ```sh
+    cd app
+    npx eas-cli login
+    npx eas-cli build -p android --profile preview
+    ```
+    Open the build URL on the phone and install the APK. Use `--profile development` for a dev client.
+12. **Phone check list.**
+    - Sign in with Google; confirm the profile onboarding appears.
+    - Photograph a real meal, confirm it, and see the totals on Today.
+    - Log a text-only meal.
+    - Turn on airplane mode, take a photo, and check that the retry keeps the meal.
+    - Record any failure as an issue.
