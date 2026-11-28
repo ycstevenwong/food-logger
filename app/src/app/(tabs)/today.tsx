@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { getProfile, latestWeight, listMealsForDay } from '../../lib/api';
 import type { Meal } from '../../lib/api';
@@ -69,8 +69,24 @@ export default function Today() {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  // True while the user is on the current day; then the screen follows the clock past midnight.
+  const following = useRef(true);
+  const rollOver = useCallback(() => {
+    const now = new Date();
+    if (following.current && !sameDay(day, now)) setDay(startOfDay(now));
+  }, [day]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') rollOver(); });
+    return () => sub.remove();
+  }, [rollOver]);
+
   useFocusEffect(
     useCallback(() => {
+      if (following.current && !sameDay(day, new Date())) {
+        setDay(startOfDay(new Date()));
+        return;
+      }
       let cancelled = false;
       setError(null);
       loadDay(day).then(
@@ -83,7 +99,12 @@ export default function Today() {
 
   const today = new Date();
   const isToday = sameDay(day, today);
-  const move = (n: number) => { setData(null); setDay(addDays(day, n)); };
+  const move = (n: number) => {
+    const next = addDays(day, n);
+    following.current = sameDay(next, today);
+    setData(null);
+    setDay(next);
+  };
 
   const confirmedItems = (data?.rows ?? []).filter((r) => r.meal.status === 'confirmed').flatMap((r) => r.items);
   const totals = sumTotals(confirmedItems);

@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { act, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
@@ -32,6 +33,7 @@ function setup(opts: { session: unknown; allowed?: boolean; profile?: unknown; w
   mocked.getProfile.mockResolvedValue((opts.profile ?? null) as never);
   mocked.latestWeight.mockResolvedValue(opts.weight ?? null);
   mocked.listMealsForDay.mockResolvedValue([]);
+  jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove: jest.fn() } as never);
 }
 
 async function mount() {

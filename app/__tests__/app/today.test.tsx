@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import Today from '../../src/app/(tabs)/today';
 import * as api from '../../src/lib/api';
 import type { MealItem } from '../../src/core/types';
@@ -25,6 +26,7 @@ jest.mock('expo-router', () => {
 });
 
 const mocked = jest.mocked(api);
+let activate: () => void = () => {};
 
 const item = (kcal: number, p: number, c: number, f: number): MealItem => ({
   name: 'x', grams: 100, per100g: { kcal, proteinG: p, carbsG: c, fatG: f }, source: 'manual', sgDishId: null, confidence: null,
@@ -41,6 +43,10 @@ const rows = [
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, cb: (s: string) => void) => {
+    activate = () => cb('active');
+    return { remove: jest.fn() };
+  }) as never);
   mocked.listMealsForDay.mockResolvedValue(rows);
   mocked.getProfile.mockResolvedValue({
     heightCm: 175, birthDate: '1990-05-17', sex: 'male', activityLevel: 'light', goal: 'maintain', rateKgPerWeek: 0,
@@ -121,4 +127,37 @@ it('shows a load error with Retry that reloads', async () => {
   await fireEvent.press(screen.getByText('Retry'));
   expect(await screen.findByText('750 / 2000 kcal')).toBeTruthy();
   expect(screen.queryByText('boom')).toBeNull();
+});
+
+describe('across midnight', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: new Date(2026, 10, 28, 22, 0),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'],
+    });
+  });
+  afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+  it('moves to the new today on resume when following today', async () => {
+    await render(<Today />);
+    await screen.findByText('Breakfast');
+    jest.setSystemTime(new Date(2026, 10, 29, 9, 0));
+    await act(async () => activate());
+    await waitFor(() => expect(mocked.listMealsForDay).toHaveBeenCalledTimes(2));
+    const arg = mocked.listMealsForDay.mock.calls[1][0];
+    expect([arg.getMonth(), arg.getDate()]).toEqual([10, 29]);
+    expect(screen.getByText('Today')).toBeTruthy();
+    expect(screen.getByLabelText('Next day').props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  it('leaves a past day selected across midnight', async () => {
+    await render(<Today />);
+    await screen.findByText('Breakfast');
+    await fireEvent.press(screen.getByLabelText('Previous day'));
+    await waitFor(() => expect(mocked.listMealsForDay).toHaveBeenCalledTimes(2));
+    jest.setSystemTime(new Date(2026, 10, 29, 9, 0));
+    await act(async () => activate());
+    expect(mocked.listMealsForDay).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Fri, 27 Nov')).toBeTruthy();
+  });
 });
