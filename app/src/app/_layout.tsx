@@ -1,7 +1,7 @@
 import { Stack, useRouter } from 'expo-router';
 import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { decideRoute } from '../core/route';
 import * as api from '../lib/api';
 import { GateContext } from '../lib/gate';
@@ -52,7 +52,8 @@ export default function RootLayout() {
     () => setGate((g) => (g ? { ...g, hasProfile: true, hasWeight: true } : g)),
     [],
   );
-  const ctx = useMemo(() => ({ markOnboarded }), [markOnboarded]);
+  const onboarded = !!gate?.hasProfile && !!gate?.hasWeight;
+  const ctx = useMemo(() => ({ markOnboarded, onboarded }), [markOnboarded, onboarded]);
 
   const ready = session !== undefined && (session === null || gate !== null);
   const target = ready
@@ -74,9 +75,30 @@ export default function RootLayout() {
     );
   }
 
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator accessibilityLabel="Loading" />
+      </View>
+    );
+  }
+
+  const signedIn = !!session;
+  const allowed = signedIn && !!gate?.allowed;
   return (
     <GateContext.Provider value={ctx}>
-      <Stack screenOptions={{ headerShown: false }} />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" />
+        </Stack.Protected>
+        <Stack.Protected guard={signedIn && !allowed}>
+          <Stack.Screen name="not-allowed" />
+        </Stack.Protected>
+        <Stack.Protected guard={allowed}>
+          <Stack.Screen name="(tabs)" />
+        </Stack.Protected>
+      </Stack>
     </GateContext.Provider>
   );
 }
