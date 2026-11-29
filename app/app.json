@@ -18,7 +18,10 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "output": "server",
@@ -27,7 +30,12 @@
     "plugins": [
       "expo-router",
       "@react-native-google-signin/google-signin",
-      ["expo-image-picker", { "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to photograph your meals." }],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to use the camera to photograph your meals."
+        }
+      ],
       [
         "expo-splash-screen",
         {
@@ -40,6 +48,16 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "b8015a65-8c10-408e-8d69-9f03a0bde1f1"
+      }
     }
   }
 }

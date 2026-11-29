@@ -1,4 +1,4 @@
-# Food Logger
+s# Food Logger
 
 Personal Android food-logging app: Expo/React Native (TypeScript) client with a Supabase backend.
 
@@ -48,7 +48,7 @@ Signed-in users not on the list see a "not allowed" screen with a sign-out butto
 Run these yourself; they need your Supabase, Google, Anthropic and Expo accounts. Do the local steps in "Google sign-in and allowlist" above for dev builds; this section covers the hosted setup. Run `npx supabase ...` from the repo root.
 
 1. **Create the hosted project** in the Supabase dashboard. Note the project ref, URL and anon key (Settings > API).
-2. **Link and push the schema.** `npx supabase link --project-ref <ref>` then `npx supabase db push` (applies `supabase/migrations`).
+2. **Link and push the schema.** `npx supabase link --project-ref <ref>` then `npx supabase db push --remote` (applies `supabase/migrations`; without `--remote` this CLI version pushes to the local stack). Check with `npx supabase migration list --remote`.
 3. **Load the SG dish data (run once).** Run `supabase/seed.sql` against the remote database: paste it in the SQL editor, or `psql "<connection string>" -f supabase/seed.sql`. Without it, dish matching finds nothing. Run it only once: it is a plain insert, so running it again duplicates every dish.
 4. **Google Cloud OAuth.** Create a Web client (its ID goes in Supabase and `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`) and an Android client for package `com.foodlogger.personal`. Register the debug SHA-1 (dev builds) and the release SHA-1 (`npx eas-cli credentials -p android`, shown for the build keystore) on the Android client; a missing SHA-1 makes sign-in fail with a developer error.
 5. **Auth providers (dashboard, Authentication > Providers).** Disable Email (local `config.jsonc` does not apply to hosted auth, so email sign-in stays open until you do this). Enable Google with the Web client ID and secret from step 4.
