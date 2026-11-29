@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ActivityIndicator, AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { getProfile, latestWeight, listMealsForDay } from '../../lib/api';
 import type { Meal } from '../../lib/api';
 import { sumTotals } from '../../core/portions';
 import { calculateTargets } from '../../core/targets';
 import type { MealItem, MealType, Targets, Totals } from '../../core/types';
+import { Bar, Button, ErrorText, Tag } from '../../ui/kit';
+import { color, font, radius, size, space, text } from '../../ui/theme';
 
 interface Row {
   meal: Meal;
@@ -40,24 +44,38 @@ async function loadDay(day: Date): Promise<DayData> {
   return { rows, targets };
 }
 
-function Stat({ label, consumed, target, unit }: { label: string; consumed: number; target?: number; unit: string }) {
+const fmt = (n: number) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+function Hero({ totals, targets }: { totals: Totals; targets: Targets | null }) {
+  if (!targets) {
+    return (
+      <View style={styles.hero}>
+        <Text style={styles.heroNumber}>{fmt(totals.kcal)}</Text>
+        <Text style={text.meta}>kcal eaten. Add your weight in Profile to see targets.</Text>
+      </View>
+    );
+  }
+  const left = targets.kcal - totals.kcal;
+  const over = left < 0;
   return (
-    <View style={{ flex: 1, alignItems: 'center' }}>
-      <Text style={{ fontSize: 12, color: '#666' }}>{label}</Text>
-      <Text style={{ fontWeight: '600' }}>
-        {target === undefined ? `${consumed} ${unit}` : `${consumed} / ${Math.round(target)} ${unit}`}
+    <View style={styles.hero}>
+      <Text style={[styles.heroNumber, over && { color: color.chilli }]}>{fmt(Math.abs(left))}</Text>
+      <Text style={[text.body, { color: over ? color.chilli : color.muted }]}>
+        {`kcal ${over ? 'over' : 'left of'} ${fmt(targets.kcal)}`}
       </Text>
+      <Bar value={totals.kcal} max={targets.kcal} />
     </View>
   );
 }
 
-function Summary({ totals, targets }: { totals: Totals; targets: Targets | null }) {
+function Macro({ label, consumed, target }: { label: string; consumed: number; target?: number }) {
   return (
-    <View style={{ flexDirection: 'row', padding: 12, gap: 8 }}>
-      <Stat label="Calories" consumed={totals.kcal} target={targets?.kcal} unit="kcal" />
-      <Stat label="Protein" consumed={totals.proteinG} target={targets?.proteinG} unit="g" />
-      <Stat label="Carbs" consumed={totals.carbsG} target={targets?.carbsG} unit="g" />
-      <Stat label="Fat" consumed={totals.fatG} target={targets?.fatG} unit="g" />
+    <View style={styles.macro}>
+      <Text style={text.meta}>{label}</Text>
+      <Text style={text.bodyStrong}>
+        {target === undefined ? `${Math.round(consumed)} g` : `${Math.round(consumed)} / ${Math.round(target)} g`}
+      </Text>
+      {target !== undefined && <Bar value={consumed} max={target} thin />}
     </View>
   );
 }
@@ -110,38 +128,54 @@ export default function Today() {
   const totals = sumTotals(confirmedItems);
 
   return (
-    <View style={{ flex: 1 }}>
-      <Text style={{ textAlign: 'center', paddingTop: 12, color: '#666' }}>Today's log</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => move(-1)}>
-          <Text style={{ fontSize: 24 }}>‹</Text>
-        </Pressable>
-        <Text style={{ fontSize: 18, fontWeight: '600' }}>{dayHeader(day, today)}</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Next day"
-          accessibilityState={{ disabled: isToday }}
-          disabled={isToday}
-          onPress={() => move(1)}
-        >
-          <Text style={{ fontSize: 24, opacity: isToday ? 0.3 : 1 }}>›</Text>
-        </Pressable>
+    <SafeAreaView edges={['top']} style={styles.screen}>
+      <View style={styles.dayBar}>
+        <Text accessibilityRole="header" style={text.title}>{dayHeader(day, today)}</Text>
+        <View style={styles.arrows}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous day"
+            hitSlop={8}
+            onPress={() => move(-1)}
+            style={styles.arrow}
+          >
+            <MaterialCommunityIcons name="chevron-left" size={28} color={color.ink} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next day"
+            accessibilityState={{ disabled: isToday }}
+            disabled={isToday}
+            hitSlop={8}
+            onPress={() => move(1)}
+            style={[styles.arrow, isToday && { opacity: 0.25 }]}
+          >
+            <MaterialCommunityIcons name="chevron-right" size={28} color={color.ink} />
+          </Pressable>
+        </View>
       </View>
 
       {error ? (
-        <View style={{ padding: 16, gap: 8, alignItems: 'center' }}>
-          <Text>{error}</Text>
-          <Pressable accessibilityRole="button" onPress={() => { setData(null); setAttempt((a) => a + 1); }}>
-            <Text style={{ fontWeight: '600' }}>Retry</Text>
-          </Pressable>
+        <View style={styles.message}>
+          <ErrorText>{error}</ErrorText>
+          <Button label="Retry" variant="secondary" onPress={() => { setData(null); setAttempt((a) => a + 1); }} />
         </View>
       ) : !data ? (
-        <ActivityIndicator style={{ margin: 24 }} />
+        <ActivityIndicator style={{ margin: space.xl }} color={color.pandan} />
       ) : (
-        <ScrollView>
-          <Summary totals={totals} targets={data.targets} />
+        <ScrollView contentContainerStyle={styles.content}>
+          <Hero totals={totals} targets={data.targets} />
+          <View style={styles.macros}>
+            <Macro label="Protein" consumed={totals.proteinG} target={data.targets?.proteinG} />
+            <Macro label="Carbs" consumed={totals.carbsG} target={data.targets?.carbsG} />
+            <Macro label="Fat" consumed={totals.fatG} target={data.targets?.fatG} />
+          </View>
+
           {data.rows.length === 0 ? (
-            <Text style={{ textAlign: 'center', padding: 24, color: '#666' }}>No meals logged</Text>
+            <View style={styles.empty}>
+              <Text style={text.heading}>No meals logged</Text>
+              <Text style={text.meta}>Snap your next plate and it shows up here.</Text>
+            </View>
           ) : (
             data.rows.map(({ meal, items, thumbUrl }) => (
               <Pressable
@@ -149,35 +183,77 @@ export default function Today() {
                 accessibilityRole="button"
                 accessibilityLabel={`${capitalise(meal.mealType)} at ${timeLabel(meal.eatenAt)}`}
                 onPress={() => router.push(`/log/confirm/${meal.id}`)}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 8 }}
+                style={({ pressed }) => [styles.meal, pressed && { opacity: 0.85 }]}
               >
-                {thumbUrl ? (
-                  <Image accessibilityLabel="Meal thumbnail" source={{ uri: thumbUrl }} style={{ width: 56, height: 56, borderRadius: 8 }} />
-                ) : (
-                  <View style={{ width: 56, height: 56, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#eee' }}>
-                    <Text style={{ fontSize: 28 }}>{MEAL_ICON[meal.mealType]}</Text>
+                <View style={styles.photo}>
+                  {thumbUrl ? (
+                    <Image accessibilityLabel="Meal thumbnail" source={{ uri: thumbUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                  ) : (
+                    <Text style={styles.icon}>{MEAL_ICON[meal.mealType]}</Text>
+                  )}
+                  <View style={styles.plate}>
+                    <Text style={styles.plateType}>{capitalise(meal.mealType)}</Text>
+                    <Text style={styles.plateTime}>{timeLabel(meal.eatenAt)}</Text>
                   </View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontWeight: '600' }}>{capitalise(meal.mealType)}</Text>
-                  <Text style={{ color: '#666' }}>{timeLabel(meal.eatenAt)}</Text>
                 </View>
-                {meal.status === 'draft' ? (
-                  <Text style={{ backgroundColor: '#fde68a', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, overflow: 'hidden' }}>
-                    Needs review
+                <View style={styles.mealLine}>
+                  <Text style={[text.body, { flex: 1, color: color.muted }]} numberOfLines={1}>
+                    {items.map((i) => i.name).join(', ')}
                   </Text>
-                ) : (
-                  <Text>{`${sumTotals(items).kcal} kcal`}</Text>
-                )}
+                  {meal.status === 'draft' ? (
+                    <Tag label="Needs review" tone="kaya" />
+                  ) : (
+                    <Text style={text.bodyStrong}>{`${sumTotals(items).kcal} kcal`}</Text>
+                  )}
+                </View>
               </Pressable>
             ))
           )}
         </ScrollView>
       )}
 
-      <Link href="/log/capture" accessibilityLabel="Log a meal" style={{ alignSelf: 'center', padding: 12 }}>
-        <Text style={{ fontSize: 32 }}>+</Text>
+      <Link href="/log/capture" accessibilityLabel="Log a meal" style={styles.fab}>
+        + Log a meal
       </Link>
-    </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.porcelain },
+  dayBar: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: space.lg, paddingTop: space.md,
+  },
+  arrows: { flexDirection: 'row', gap: space.xs },
+  arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  content: { paddingHorizontal: space.lg, paddingBottom: 96, gap: space.xl },
+  hero: { gap: space.xs, paddingTop: space.sm },
+  heroNumber: {
+    fontFamily: font.heavy, fontSize: size.hero, lineHeight: size.hero * 1.05, color: color.ink,
+    letterSpacing: -2, fontVariant: ['tabular-nums'],
+  },
+  macros: { flexDirection: 'row', gap: space.lg },
+  macro: { flex: 1, gap: space.xs },
+  message: { padding: space.lg, gap: space.md, alignItems: 'flex-start' },
+  empty: { gap: space.xs, paddingVertical: space.xl },
+  meal: { gap: space.sm },
+  photo: {
+    aspectRatio: 16 / 10, borderRadius: radius.md, overflow: 'hidden', backgroundColor: color.marble,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  icon: { fontSize: 48 },
+  plate: {
+    position: 'absolute', left: space.md, bottom: space.md, flexDirection: 'row', gap: space.sm,
+    backgroundColor: color.kaya, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: space.xs,
+  },
+  plateType: { fontFamily: font.heavy, fontSize: size.sm, color: color.ink },
+  plateTime: { fontFamily: font.medium, fontSize: size.sm, color: color.ink, fontVariant: ['tabular-nums'] },
+  mealLine: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  fab: {
+    position: 'absolute', right: space.lg, bottom: space.lg, overflow: 'hidden',
+    backgroundColor: color.pandan, color: color.onPandan, borderRadius: radius.pill,
+    paddingHorizontal: space.xl, paddingVertical: 14, fontFamily: font.bold, fontSize: size.md,
+    elevation: 4,
+  },
+});

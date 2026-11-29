@@ -56,7 +56,8 @@ beforeEach(() => {
 
 it('shows confirmed totals against targets, excluding drafts', async () => {
   await render(<Today />);
-  expect(await screen.findByText('750 / 2000 kcal')).toBeTruthy();
+  expect(await screen.findByText('1,250')).toBeTruthy();
+  expect(screen.getByText('kcal left of 2,000')).toBeTruthy();
   expect(screen.getByText('30 / 120 g')).toBeTruthy();
   expect(screen.getByText('90 / 250 g')).toBeTruthy();
   expect(screen.getByText('20 / 55 g')).toBeTruthy();
@@ -116,8 +117,18 @@ it('navigates days with prev/next; next is disabled on today', async () => {
 it('shows totals without targets when the profile is missing', async () => {
   mocked.getProfile.mockResolvedValue(null);
   await render(<Today />);
-  expect(await screen.findByText('750 kcal')).toBeTruthy();
+  expect(await screen.findByText('750')).toBeTruthy();
+  expect(screen.getByText(/^kcal eaten/)).toBeTruthy();
   expect(screen.getByText('30 g')).toBeTruthy();
+});
+
+it('shows how far over the calorie target the day is', async () => {
+  mocked.listMealsForDay.mockResolvedValue([
+    { meal: { id: 'big', mealType: 'dinner', eatenAt: new Date(2026, 10, 28, 19, 0), status: 'confirmed' }, items: [item(2300, 0, 0, 0)], thumbUrl: null },
+  ] as never);
+  await render(<Today />);
+  expect(await screen.findByText('300')).toBeTruthy();
+  expect(screen.getByText('kcal over 2,000')).toBeTruthy();
 });
 
 it('shows a load error with Retry that reloads', async () => {
@@ -125,7 +136,7 @@ it('shows a load error with Retry that reloads', async () => {
   await render(<Today />);
   expect(await screen.findByText('boom')).toBeTruthy();
   await fireEvent.press(screen.getByText('Retry'));
-  expect(await screen.findByText('750 / 2000 kcal')).toBeTruthy();
+  expect(await screen.findByText('kcal left of 2,000')).toBeTruthy();
   expect(screen.queryByText('boom')).toBeNull();
 });
 

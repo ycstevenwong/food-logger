@@ -1,11 +1,15 @@
 import { Stack, useRouter } from 'expo-router';
 import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { useFonts } from 'expo-font';
+import { StatusBar } from 'expo-status-bar';
+import { ActivityIndicator, Text } from 'react-native';
 import { decideRoute } from '../core/route';
 import * as api from '../lib/api';
 import { GateContext } from '../lib/gate';
 import { supabase } from '../lib/supabase';
+import { Button, Centered } from '../ui/kit';
+import { color, fontAssets, text } from '../ui/theme';
 
 interface Gate {
   allowed: boolean;
@@ -15,6 +19,7 @@ interface Gate {
 
 export default function RootLayout() {
   const router = useRouter();
+  const [fontsLoaded, fontError] = useFonts(fontAssets);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [gate, setGate] = useState<Gate | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,20 +71,19 @@ export default function RootLayout() {
 
   if (error) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-        <Text>Could not load your account: {error}</Text>
-        <Pressable onPress={() => setAttempt((n) => n + 1)}>
-          <Text>Retry</Text>
-        </Pressable>
-      </View>
+      <Centered>
+        <Text style={[text.body, { textAlign: 'center' }]}>Could not load your account: {error}</Text>
+        <Button label="Retry" variant="secondary" onPress={() => setAttempt((n) => n + 1)} />
+      </Centered>
     );
   }
 
-  if (!ready) {
+  // A font that fails to load falls back to the system font rather than blocking the app.
+  if (!ready || (!fontsLoaded && !fontError)) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator accessibilityLabel="Loading" />
-      </View>
+      <Centered>
+        <ActivityIndicator accessibilityLabel="Loading" color={color.pandan} />
+      </Centered>
     );
   }
 
@@ -87,7 +91,8 @@ export default function RootLayout() {
   const allowed = signedIn && !!gate?.allowed;
   return (
     <GateContext.Provider value={ctx}>
-      <Stack screenOptions={{ headerShown: false }}>
+      <StatusBar style="dark" />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.porcelain } }}>
         <Stack.Screen name="index" />
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="sign-in" />

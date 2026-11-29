@@ -55,7 +55,7 @@ it('shows each item with name, grams, kcal and a source badge, plus the photo', 
   expect(screen.getByText('100 kcal')).toBeTruthy();
   expect(screen.getByText('Estimate')).toBeTruthy();
   expect(screen.getByText('Total: 550 kcal')).toBeTruthy();
-  expect(screen.getAllByText('check portion')).toHaveLength(1);
+  expect(screen.getAllByText('Check this portion')).toHaveLength(1);
   expect(screen.getByLabelText('Meal photo').props.source).toEqual({ uri: 'https://signed/photo.jpg' });
 });
 
