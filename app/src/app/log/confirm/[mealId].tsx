@@ -1,8 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { applyMultiplier, itemTotals, manualItem, setGrams, sumTotals } from '../../../core/portions';
 import type { MealItem, MealType } from '../../../core/types';
+import { Button, Centered, Chip, ErrorText, Input, Tag } from '../../../ui/kit';
+import { color, font, radius, size, space, text as type } from '../../../ui/theme';
 import { confirmMeal, deleteMeal, getMeal, requestEstimate, saveDraftItems, type ApiError, type Meal } from '../../../lib/api';
 
 const TODAY = '/(tabs)/today' as const;
@@ -160,171 +164,177 @@ export default function ConfirmMeal() {
   };
 
   if (status === 'loading') {
-    return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View>;
+    return <Centered><ActivityIndicator color={color.pandan} /></Centered>;
   }
   if (status === 'notFound') {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-        <Text accessibilityRole="header" style={{ fontSize: 20 }}>Meal not found</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.replace(TODAY)}>
-          <Text>Back to Today</Text>
-        </Pressable>
-      </View>
+      <Centered>
+        <Text accessibilityRole="header" style={type.heading}>Meal not found</Text>
+        <Button label="Back to Today" variant="secondary" onPress={() => router.replace(TODAY)} />
+      </Centered>
     );
   }
   if (status === 'error') {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-        <Text>Could not load this meal.</Text>
-        <Pressable accessibilityRole="button" onPress={() => void load()}><Text>Retry</Text></Pressable>
-      </View>
+      <Centered>
+        <Text style={type.body}>Could not load this meal.</Text>
+        <Button label="Retry" variant="secondary" onPress={() => void load()} />
+      </Centered>
     );
   }
 
   const total = sumTotals(rows.map((r) => r.item));
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
-      {photoUrl && (
-        <Image
-          accessibilityLabel="Meal photo"
-          source={{ uri: photoUrl }}
-          style={{ width: '100%', height: 200, borderRadius: 8 }}
-          resizeMode="cover"
-        />
-      )}
+    <SafeAreaView edges={['top', 'bottom']} style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={() => router.back()} style={styles.close}>
+          <MaterialCommunityIcons name="close" size={26} color={color.ink} />
+        </Pressable>
+        {photoUrl && (
+          <Image accessibilityLabel="Meal photo" source={{ uri: photoUrl }} style={styles.photo} resizeMode="cover" />
+        )}
 
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        {MEAL_TYPES.map((t) => (
-          <Pressable
-            key={t.value}
-            accessibilityRole="button"
-            accessibilityState={{ selected: mealType === t.value }}
+        <View style={styles.chips}>
+          {MEAL_TYPES.map((t) => (
+            <Chip key={t.value} label={t.label} selected={mealType === t.value} disabled={busy} onPress={() => setMealType(t.value)} style={styles.chip} />
+          ))}
+        </View>
+
+        {rows.length === 0 && <Text style={[type.body, { color: color.muted }]}>No items found — add one</Text>}
+
+        {canEstimate && (
+          <View style={styles.inline}>
+            <Button label="Estimate" variant="secondary" disabled={busy} onPress={() => void estimateNow()} />
+            {estimating && (
+              <>
+                <ActivityIndicator accessibilityLabel="Estimating" color={color.pandan} />
+                <Text style={type.body}>Estimating…</Text>
+              </>
+            )}
+          </View>
+        )}
+
+        <View>
+          {rows.map(({ key, item, base }) => (
+            <View key={key} style={styles.item}>
+              <View style={styles.itemHead}>
+                <Text style={[type.bodyStrong, styles.itemName]}>{item.name.charAt(0).toUpperCase() + item.name.slice(1)}</Text>
+                <Tag label={BADGES[item.source]} tone={item.source === 'sgfoodid' ? 'pandan' : 'outline'} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${item.name}`}
+                  disabled={busy}
+                  hitSlop={8}
+                  onPress={() => {
+                    dropDraft(key);
+                    setRows((rs) => rs.filter((r) => r.key !== key));
+                  }}
+                  style={styles.remove}
+                >
+                  <MaterialCommunityIcons name="trash-can-outline" size={22} color={color.chilli} />
+                </Pressable>
+              </View>
+              {item.confidence === 'low' && <Text style={[type.meta, { color: color.chilli }]}>Check this portion</Text>}
+              <View style={styles.inline}>
+                <Input
+                  accessibilityLabel={`Grams for ${item.name}`}
+                  keyboardType="numeric"
+                  value={drafts[key] ?? String(item.grams)}
+                  editable={!busy}
+                  onChangeText={(t) => {
+                    setDrafts((d) => ({ ...d, [key]: t }));
+                    update(key, (r) => setGrams(r.item, parseNum(t)));
+                  }}
+                  onBlur={() => dropDraft(key)}
+                  style={styles.grams}
+                />
+                <Text style={type.meta}>g</Text>
+                <View style={styles.segments}>
+                  {MULTIPLIERS.map((m, i) => (
+                    <Pressable
+                      key={m.value}
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => {
+                        dropDraft(key);
+                        update(key, (r) => applyMultiplier(r.item, m.value, base));
+                      }}
+                      style={({ pressed }) => [styles.segment, i === MULTIPLIERS.length - 1 && { borderRightWidth: 0 }, pressed && { backgroundColor: color.kayaSoft }]}
+                    >
+                      <Text style={styles.segmentText}>{m.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={[type.bodyStrong, styles.kcal]}>{`${itemTotals(item).kcal} kcal`}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        {adding ? (
+          <View style={styles.addForm}>
+            <Input accessibilityLabel="Item name" placeholder="Name" value={form.name}
+              onChangeText={(name) => setForm((f) => ({ ...f, name }))} />
+            <View style={styles.inline}>
+              <Input accessibilityLabel="Item grams" placeholder="Grams" keyboardType="numeric" value={form.grams}
+                onChangeText={(grams) => setForm((f) => ({ ...f, grams }))} style={{ flex: 1 }} />
+              <Input accessibilityLabel="Item kcal" placeholder="kcal (total)" keyboardType="numeric" value={form.kcal}
+                onChangeText={(kcal) => setForm((f) => ({ ...f, kcal }))} style={{ flex: 1 }} />
+            </View>
+            <View style={styles.inline}>
+              <Button label="Add" variant="secondary" disabled={!formValid} onPress={addItem} />
+              <Button label="Cancel" variant="quiet" onPress={() => setAdding(false)} />
+            </View>
+          </View>
+        ) : (
+          <Button
+            label="Add item"
+            variant="quiet"
             disabled={busy}
-            onPress={() => setMealType(t.value)}
-            style={{ borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, opacity: mealType === t.value ? 1 : 0.5 }}
-          >
-            <Text style={{ fontWeight: mealType === t.value ? '700' : '400' }}>{t.label}</Text>
-          </Pressable>
-        ))}
+            onPress={() => setAdding(true)}
+            icon={<MaterialCommunityIcons name="plus" size={20} color={color.pandan} />}
+            style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }}
+          />
+        )}
+        {error && <ErrorText>{error}</ErrorText>}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <Text style={styles.total}>{`Total: ${total.kcal} kcal`}</Text>
+        <View style={styles.inline}>
+          <Button label="Discard" variant="danger" disabled={busy} onPress={discard} />
+          <Button label="Looks right" disabled={busy || rows.length === 0} onPress={() => void save()} style={{ flex: 1 }} />
+        </View>
       </View>
-
-      {rows.length === 0 && <Text>No items found — add one</Text>}
-
-      {canEstimate && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
-            onPress={() => void estimateNow()}
-            style={{ borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, opacity: busy ? 0.4 : 1 }}
-          >
-            <Text style={{ fontWeight: '600' }}>Estimate</Text>
-          </Pressable>
-          {estimating && (
-            <>
-              <ActivityIndicator accessibilityLabel="Estimating" />
-              <Text>Estimating…</Text>
-            </>
-          )}
-        </View>
-      )}
-
-      {rows.map(({ key, item, base }) => (
-        <View key={key} style={{ borderWidth: 1, borderRadius: 8, padding: 10, gap: 6 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ fontWeight: '600', flexShrink: 1 }}>{item.name}</Text>
-            <Text style={{ fontSize: 12, opacity: 0.7 }}>{BADGES[item.source]}</Text>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <TextInput
-              accessibilityLabel={`Grams for ${item.name}`}
-              keyboardType="numeric"
-              value={drafts[key] ?? String(item.grams)}
-              editable={!busy}
-              onChangeText={(t) => {
-                setDrafts((d) => ({ ...d, [key]: t }));
-                update(key, (r) => setGrams(r.item, parseNum(t)));
-              }}
-              onBlur={() => dropDraft(key)}
-              style={{ borderWidth: 1, borderRadius: 6, padding: 6, minWidth: 70 }}
-            />
-            <Text>g</Text>
-            <Text style={{ marginLeft: 'auto' }}>{`${itemTotals(item).kcal} kcal`}</Text>
-          </View>
-          {item.confidence === 'low' && <Text style={{ fontSize: 12, opacity: 0.6 }}>check portion</Text>}
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            {MULTIPLIERS.map((m) => (
-              <Pressable
-                key={m.value}
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => {
-                  dropDraft(key);
-                  update(key, (r) => applyMultiplier(r.item, m.value, base));
-                }}
-                style={{ borderWidth: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}
-              >
-                <Text>{m.label}</Text>
-              </Pressable>
-            ))}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Remove ${item.name}`}
-              disabled={busy}
-              onPress={() => {
-                dropDraft(key);
-                setRows((rs) => rs.filter((r) => r.key !== key));
-              }}
-              style={{ marginLeft: 'auto' }}
-            >
-              <Text>Remove</Text>
-            </Pressable>
-          </View>
-        </View>
-      ))}
-
-      {adding ? (
-        <View style={{ gap: 8 }}>
-          <TextInput accessibilityLabel="Item name" placeholder="Name" value={form.name}
-            onChangeText={(name) => setForm((f) => ({ ...f, name }))} style={{ borderWidth: 1, borderRadius: 6, padding: 6 }} />
-          <TextInput accessibilityLabel="Item grams" placeholder="Grams" keyboardType="numeric" value={form.grams}
-            onChangeText={(grams) => setForm((f) => ({ ...f, grams }))} style={{ borderWidth: 1, borderRadius: 6, padding: 6 }} />
-          <TextInput accessibilityLabel="Item kcal" placeholder="kcal (total)" keyboardType="numeric" value={form.kcal}
-            onChangeText={(kcal) => setForm((f) => ({ ...f, kcal }))} style={{ borderWidth: 1, borderRadius: 6, padding: 6 }} />
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: !formValid }} disabled={!formValid} onPress={addItem}
-              style={{ opacity: formValid ? 1 : 0.4 }}>
-              <Text>Add</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setAdding(false)}><Text>Cancel</Text></Pressable>
-          </View>
-        </View>
-      ) : (
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => setAdding(true)}>
-          <Text>Add item</Text>
-        </Pressable>
-      )}
-
-      <Text style={{ fontSize: 18, fontWeight: '600' }}>{`Total: ${total.kcal} kcal`}</Text>
-      {error && <Text accessibilityRole="alert">{error}</Text>}
-
-      <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center' }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy || rows.length === 0 }}
-          disabled={busy || rows.length === 0}
-          onPress={() => void save()}
-          style={{ opacity: busy || rows.length === 0 ? 0.4 : 1 }}
-        >
-          <Text style={{ fontWeight: '700' }}>Looks right</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={discard}
-          style={{ opacity: busy ? 0.4 : 1 }}>
-          <Text>Discard</Text>
-        </Pressable>
-      </View>
-    </ScrollView>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.porcelain },
+  content: { padding: space.lg, gap: space.lg, paddingBottom: space.xxl },
+  close: { width: 44, height: 44, marginLeft: -space.sm, alignItems: 'center', justifyContent: 'center' },
+  photo: { width: '100%', aspectRatio: 2, borderRadius: radius.md, backgroundColor: color.marble },
+  chips: { flexDirection: 'row', gap: space.xs },
+  chip: { flex: 1, paddingHorizontal: space.xs },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  item: { gap: space.sm, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.muted },
+  itemHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  itemName: { flex: 1, fontSize: size.md },
+  grams: { width: 64, minHeight: 40, paddingHorizontal: space.sm, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  kcal: { marginLeft: 'auto', fontVariant: ['tabular-nums'] },
+  remove: { width: 32, height: 28, alignItems: 'center', justifyContent: 'center' },
+  segments: {
+    flexDirection: 'row', borderRadius: radius.sm, borderWidth: 1, borderColor: color.marble,
+    backgroundColor: color.surface, overflow: 'hidden',
+  },
+  segment: { minWidth: 40, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRightWidth: 1, borderRightColor: color.marble },
+  segmentText: { fontFamily: font.semibold, fontSize: size.sm, color: color.ink },
+  addForm: { gap: space.sm },
+  footer: {
+    gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.md,
+    backgroundColor: color.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.muted,
+  },
+  total: { fontFamily: font.heavy, fontSize: size.lg, color: color.ink, fontVariant: ['tabular-nums'] },
+});

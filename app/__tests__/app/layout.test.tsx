@@ -64,7 +64,7 @@ it('shows onboarding profile when profile or weight is missing', async () => {
 it('shows today when profile and weight exist', async () => {
   setup({ session, profile, weight: 70 });
   const screen = await mount();
-  expect(await screen.findByText("Today's log")).toBeTruthy();
+  expect(await screen.findByLabelText('Log a meal')).toBeTruthy();
 });
 
 describe('fail-closed gate', () => {
@@ -73,7 +73,7 @@ describe('fail-closed gate', () => {
     mocked.isAllowed.mockRejectedValue(new Error('offline'));
     const screen = await mount();
     expect(await screen.findByText(/Could not load your account: offline/)).toBeTruthy();
-    expect(screen.queryByText("Today's log")).toBeNull();
+    expect(screen.queryByLabelText('Log a meal')).toBeNull();
     expect(screen.queryByText('Set up your profile')).toBeNull();
     expect(screen.queryByText('Profile')).toBeNull();
   });
@@ -81,20 +81,20 @@ describe('fail-closed gate', () => {
   it('returns to sign-in when the session ends', async () => {
     setup({ session, profile, weight: 70 });
     const screen = await mount();
-    expect(await screen.findByText("Today's log")).toBeTruthy();
+    expect(await screen.findByLabelText('Log a meal')).toBeTruthy();
     await act(async () => emitAuth(null));
     expect(await screen.findByText('Sign in with Google')).toBeTruthy();
-    expect(screen.queryByText("Today's log")).toBeNull();
+    expect(screen.queryByLabelText('Log a meal')).toBeNull();
   });
 
   it('shows not-allowed when a new session is no longer allowlisted', async () => {
     setup({ session, profile, weight: 70 });
     const screen = await mount();
-    expect(await screen.findByText("Today's log")).toBeTruthy();
+    expect(await screen.findByLabelText('Log a meal')).toBeTruthy();
     mocked.isAllowed.mockResolvedValue(false);
     await act(async () => emitAuth({ user: { id: 'u2' } }));
     expect(await screen.findByText('Sign out')).toBeTruthy();
-    expect(screen.queryByText("Today's log")).toBeNull();
+    expect(screen.queryByLabelText('Log a meal')).toBeNull();
   });
 });
 
@@ -104,7 +104,7 @@ describe('route guards', () => {
     const screen = renderRouter('./src/app', { initialUrl: '/(tabs)/today' });
     const r = await screen;
     expect(await r.findByText('Sign in with Google')).toBeTruthy();
-    expect(r.queryByText("Today's log")).toBeNull();
+    expect(r.queryByLabelText('Log a meal')).toBeNull();
   });
 
   it('sends an onboarding user back to profile when navigating to today', async () => {
@@ -112,7 +112,7 @@ describe('route guards', () => {
     const screen = await mount();
     expect(await screen.findByText('Set up your profile')).toBeTruthy();
     await act(async () => router.navigate('/(tabs)/today'));
-    await waitFor(() => expect(screen.queryByText("Today's log")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText('Log a meal')).toBeNull());
     expect(screen.getByText('Set up your profile')).toBeTruthy();
   });
 });

@@ -1,53 +1,41 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { validateProfileForm } from '../../core/profileForm';
 import { calculateTargets } from '../../core/targets';
 import type { ActivityLevel, Goal, Profile as P, Sex } from '../../core/types';
 import * as api from '../../lib/api';
 import { useGate } from '../../lib/gate';
+import { Button, Centered, Chip, ErrorText, Field } from '../../ui/kit';
+import { color, font, radius, size, space, text as type } from '../../ui/theme';
 
 const SEXES: Sex[] = ['male', 'female'];
 const ACTIVITIES: ActivityLevel[] = ['sedentary', 'light', 'moderate', 'active', 'very_active'];
 const GOALS: Goal[] = ['lose', 'maintain', 'gain'];
+
+const optionLabel = (o: string) => o.charAt(0).toUpperCase() + o.slice(1).replace('_', ' ');
 
 function Choice<T extends string>({ label, options, value, onChange }: {
   label: string; options: T[]; value: T; onChange: (v: T) => void;
 }) {
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={type.bodyStrong}>{label}</Text>
       <View style={styles.row}>
         {options.map((o) => (
-          <Pressable
-            key={o}
-            accessibilityRole="button"
-            accessibilityState={{ selected: o === value }}
-            onPress={() => onChange(o)}
-            style={[styles.chip, o === value && styles.chipOn]}
-          >
-            <Text style={o === value ? styles.chipTextOn : undefined}>{o.replace('_', ' ')}</Text>
-          </Pressable>
+          <Chip key={o} label={optionLabel(o)} selected={o === value} onPress={() => onChange(o)} />
         ))}
       </View>
     </View>
   );
 }
 
-function Field({ label, value, onChange, error }: {
-  label: string; value: string; onChange: (v: string) => void; error?: string;
-}) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={onChange}
-        style={[styles.input, error && styles.inputError]}
-        autoCapitalize="none"
-      />
-      {error && <Text style={styles.error}>{error}</Text>}
+    <View style={styles.section}>
+      <Text accessibilityRole="header" style={type.heading}>{title}</Text>
+      {children}
     </View>
   );
 }
@@ -139,74 +127,73 @@ export default function Profile() {
     }
   }
 
-  if (loadError) return <Text style={styles.error}>Could not load profile: {loadError}</Text>;
-  if (!loaded) return <Text style={styles.label}>Loading...</Text>;
+  if (loadError) return <Centered><ErrorText>Could not load profile: {loadError}</ErrorText></Centered>;
+  if (!loaded) return <Centered><ActivityIndicator accessibilityLabel="Loading" color={color.pandan} /></Centered>;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      {onboarding && <Text style={styles.title}>Set up your profile</Text>}
-      <Field label="Height (cm)" value={height} onChange={setHeight} error={errors.height} />
-      <Field label="Birth date (YYYY-MM-DD)" value={birthDate} onChange={setBirthDate} error={errors.birthDate} />
-      <Choice label="Sex" options={SEXES} value={sex} onChange={setSex} />
-      <Choice label="Activity level" options={ACTIVITIES} value={activityLevel} onChange={setActivityLevel} />
-      <Choice label="Goal" options={GOALS} value={goal} onChange={setGoal} />
-      <Field label="Rate (kg/week)" value={rate} onChange={setRate} error={errors.rate} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Save profile"
-        accessibilityState={{ disabled: !profileValid }}
-        disabled={!profileValid}
-        onPress={saveProfile}
-        style={[styles.button, !profileValid && styles.buttonOff]}
-      >
-        <Text style={styles.buttonText}>Save profile</Text>
-      </Pressable>
+    <SafeAreaView edges={['top']} style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <Text accessibilityRole="header" style={type.title}>{onboarding ? 'Set up your profile' : 'Profile'}</Text>
+        {onboarding && (
+          <Text style={type.meta}>Save your details and log your weight once to get daily targets.</Text>
+        )}
 
-      <Field label="Weight (kg)" value={weightInput} onChange={setWeightInput} error={errors.weight} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Log weight"
-        accessibilityState={{ disabled: !!errors.weight }}
-        disabled={!!errors.weight}
-        onPress={logWeight}
-        style={[styles.button, !!errors.weight && styles.buttonOff]}
-      >
-        <Text style={styles.buttonText}>Log weight</Text>
-      </Pressable>
+        {targets && (
+          <View style={styles.targets}>
+            <Text style={[type.meta, { color: color.pandanSoft }]}>Daily target</Text>
+            <Text style={styles.targetKcal}>{`${targets.kcal} kcal`}</Text>
+            <View style={styles.row}>
+              <Text style={styles.targetMacro}>{`${targets.proteinG} g protein`}</Text>
+              <Text style={styles.targetMacro}>{`${targets.carbsG} g carbs`}</Text>
+              <Text style={styles.targetMacro}>{`${targets.fatG} g fat`}</Text>
+            </View>
+          </View>
+        )}
 
-      {status && <Text>{status}</Text>}
+        <Section title="Weight">
+          <Field label="Weight (kg)" value={weightInput} onChangeText={setWeightInput} error={errors.weight}
+            keyboardType="decimal-pad" autoCapitalize="none" />
+          <Button label="Log weight" variant="secondary" accessibilityLabel="Log weight" disabled={!!errors.weight} onPress={logWeight} />
+        </Section>
 
-      <Pressable accessibilityRole="link" onPress={() => router.push('/about')}>
-        <Text style={styles.linkText}>About and data sources</Text>
-      </Pressable>
+        <Section title="About you">
+          <View style={styles.pair}>
+            <View style={{ flex: 1 }}>
+              <Field label="Height (cm)" value={height} onChangeText={setHeight} error={errors.height}
+                keyboardType="number-pad" autoCapitalize="none" />
+            </View>
+            <View style={{ flex: 1.4 }}>
+              <Field label="Birth date (YYYY-MM-DD)" value={birthDate} onChangeText={setBirthDate} error={errors.birthDate}
+                autoCapitalize="none" />
+            </View>
+          </View>
+          <Choice label="Sex" options={SEXES} value={sex} onChange={setSex} />
+          <Choice label="Activity level" options={ACTIVITIES} value={activityLevel} onChange={setActivityLevel} />
+          <Choice label="Goal" options={GOALS} value={goal} onChange={setGoal} />
+          <Field label="Rate (kg/week)" value={rate} onChangeText={setRate} error={errors.rate}
+            keyboardType="decimal-pad" autoCapitalize="none" />
+          <Button label="Save profile" accessibilityLabel="Save profile" disabled={!profileValid} onPress={saveProfile} />
+        </Section>
 
-      {targets && (
-        <View style={styles.targets}>
-          <Text style={styles.title}>{targets.kcal} kcal</Text>
-          <Text>{targets.proteinG} g protein</Text>
-          <Text>{targets.carbsG} g carbs</Text>
-          <Text>{targets.fatG} g fat</Text>
-        </View>
-      )}
-    </ScrollView>
+        {status && <Text style={[type.body, status.startsWith('Could') && { color: color.chilli }]}>{status}</Text>}
+
+        <Button label="About and data sources" variant="quiet" onPress={() => router.push('/about')}
+          style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }} />
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 16, gap: 12 },
-  title: { fontSize: 22, fontWeight: '600' },
-  field: { gap: 4 },
-  label: { fontWeight: '500' },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 1, borderColor: '#999', borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12 },
-  chipOn: { backgroundColor: '#208AEF', borderColor: '#208AEF' },
-  chipTextOn: { color: 'white' },
-  input: { borderWidth: 1, borderColor: '#999', borderRadius: 8, padding: 8 },
-  inputError: { borderColor: '#B00020' },
-  error: { color: '#B00020' },
-  button: { backgroundColor: '#208AEF', padding: 12, borderRadius: 8, alignItems: 'center' },
-  buttonOff: { opacity: 0.4 },
-  buttonText: { color: 'white', fontWeight: '600' },
-  linkText: { color: '#208AEF', textDecorationLine: 'underline' },
-  targets: { gap: 4, paddingTop: 8 },
+  screen: { flex: 1, backgroundColor: color.porcelain },
+  container: { padding: space.lg, gap: space.xl, paddingBottom: space.xxl },
+  section: { gap: space.lg },
+  field: { gap: space.sm },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  pair: { flexDirection: 'row', gap: space.md },
+  targets: {
+    gap: space.xs, padding: space.lg, borderRadius: radius.md, backgroundColor: color.pandan,
+  },
+  targetKcal: { fontFamily: font.heavy, fontSize: size.xl, color: color.onPandan },
+  targetMacro: { fontFamily: font.medium, fontSize: size.sm, color: color.onPandan, marginRight: space.md },
 });

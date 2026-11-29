@@ -1,8 +1,14 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import {
+  ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLogMeal } from '../../hooks/useLogMeal';
+import { Button, ErrorText, Field, Input } from '../../ui/kit';
+import { color, font, radius, size, space, text as type } from '../../ui/theme';
 
 const MESSAGES: Record<string, string> = {
   daily_cap: "You've reached today's limit of 30 estimates. Try again tomorrow.",
@@ -51,70 +57,108 @@ export default function Capture() {
     ?? (log.error ? (MESSAGES[log.error.code] ?? `Something went wrong: ${log.error.message}`) : null);
 
   return (
-    <View style={{ flex: 1, padding: 16, gap: 12, justifyContent: 'center' }}>
-      <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: '600' }}>Log a meal</Text>
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => setMode('photo')}>
-          <Text style={{ fontWeight: mode === 'photo' ? '700' : '400' }}>Photo</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => setMode('text')}>
-          <Text style={{ fontWeight: mode === 'text' ? '700' : '400' }}>Text</Text>
-        </Pressable>
-      </View>
-
-      {mode === 'text' && (
-        <TextInput
-          accessibilityLabel="Meal description"
-          placeholder="e.g. 2 slices toast with kaya and a kopi"
-          multiline
-          value={text}
-          onChangeText={setText}
-          maxLength={2000}
-          editable={!busy}
-          style={{ borderWidth: 1, borderRadius: 8, padding: 8, minHeight: 80 }}
-        />
-      )}
-      <TextInput
-        accessibilityLabel="Hint"
-        placeholder="Optional hint (e.g. less rice)"
-        value={hint}
-        onChangeText={setHint}
-        maxLength={2000}
-        editable={!busy}
-        style={{ borderWidth: 1, borderRadius: 8, padding: 8 }}
-      />
-
-      {mode === 'photo' ? (
-        <View style={{ gap: 8 }}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => pick('camera')}>
-            <Text>Take photo</Text>
+    <SafeAreaView style={styles.screen}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={() => router.back()} style={styles.close}>
+            <MaterialCommunityIcons name="close" size={26} color={color.ink} />
           </Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => pick('gallery')}>
-            <Text>Choose from gallery</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => { setLocalError(null); void log.startText(text, hint); }}
-        >
-          <Text>Estimate</Text>
-        </Pressable>
-      )}
+          <Text accessibilityRole="header" style={type.title}>Log a meal</Text>
 
-      {busy && (
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <ActivityIndicator accessibilityLabel="Working" />
-          <Text>{log.state === 'uploading' ? 'Uploading photo…' : 'Estimating…'}</Text>
-        </View>
-      )}
-      {errorMessage && <Text accessibilityRole="alert">{errorMessage}</Text>}
-      {log.canRetry && !localError && (
-        <Pressable accessibilityRole="button" onPress={() => void log.retry()}>
-          <Text>Retry</Text>
-        </Pressable>
-      )}
-    </View>
+          {mode === 'photo' && (
+            <Field
+            label="Hint (optional)"
+            placeholder="e.g. less rice, no gravy"
+            value={hint}
+            onChangeText={setHint}
+            maxLength={2000}
+            editable={!busy}
+            />
+          )}
+
+          {mode === 'photo' ? (
+            <View style={styles.tiles}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => pick('camera')}
+                style={({ pressed }) => [styles.tile, styles.tilePrimary, (pressed || busy) && { opacity: busy ? 0.4 : 0.85 }]}
+              >
+                <MaterialCommunityIcons name="camera-outline" size={36} color={color.onPandan} />
+                <Text style={[styles.tileText, { color: color.onPandan }]}>Take photo</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => pick('gallery')}
+                style={({ pressed }) => [styles.tile, styles.tileSecondary, (pressed || busy) && { opacity: busy ? 0.4 : 0.85 }]}
+              >
+                <MaterialCommunityIcons name="image-outline" size={36} color={color.pandan} />
+                <Text style={[styles.tileText, { color: color.pandan }]}>Choose from gallery</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Input
+              accessibilityLabel="Meal description"
+              placeholder="e.g. 2 slices toast with kaya and a kopi"
+              multiline
+              value={text}
+              onChangeText={setText}
+              maxLength={2000}
+              editable={!busy}
+              style={{ minHeight: 120, textAlignVertical: 'top' }}
+            />
+          )}
+
+          {mode === 'text' && (
+            <Field
+              label="Hint (optional)"
+              placeholder="e.g. less rice, no gravy"
+              value={hint}
+              onChangeText={setHint}
+              maxLength={2000}
+              editable={!busy}
+            />
+          )}
+          {mode === 'text' && (
+            <Button label="Estimate" busy={busy} onPress={() => { setLocalError(null); void log.startText(text, hint); }} />
+          )}
+
+          {busy && (
+            <View style={styles.status}>
+              <ActivityIndicator accessibilityLabel="Working" color={color.pandan} />
+              <Text style={type.body}>{log.state === 'uploading' ? 'Uploading photo…' : 'Estimating…'}</Text>
+            </View>
+          )}
+          {errorMessage && <ErrorText>{errorMessage}</ErrorText>}
+          {log.canRetry && !localError && (
+            <Button label="Retry" variant="secondary" onPress={() => void log.retry()} />
+          )}
+
+          <Button
+            variant="quiet"
+            disabled={busy}
+            label={mode === 'photo' ? 'Describe it in words instead' : 'Use a photo instead'}
+            onPress={() => setMode(mode === 'photo' ? 'text' : 'photo')}
+            style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }}
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.porcelain },
+  content: { padding: space.lg, gap: space.lg },
+  close: { width: 44, height: 44, marginLeft: -space.sm, alignItems: 'center', justifyContent: 'center' },
+  tiles: { flexDirection: 'row', gap: space.md },
+  tile: {
+    flex: 1, aspectRatio: 1.15, borderRadius: radius.md, padding: space.lg,
+    justifyContent: 'space-between',
+  },
+  tilePrimary: { backgroundColor: color.pandan },
+  tileSecondary: { backgroundColor: color.surface, borderWidth: 1.5, borderColor: color.pandan },
+  tileText: { fontFamily: font.bold, fontSize: size.md },
+  status: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
+});
