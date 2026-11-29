@@ -74,7 +74,7 @@ async function callModel(req: ModelRequest): Promise<ModelItem[]> {
   if (!apiKey) throw new Error('no_api_key');
   const client = new Anthropic({ apiKey });
 
-  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  const content: Anthropic.ContentBlockParam[] = [];
   if (req.image) {
     content.push({
       type: 'image',
@@ -88,11 +88,11 @@ async function callModel(req: ModelRequest): Promise<ModelItem[]> {
       : 'Estimate the items in this meal.',
   });
 
-  const response = await client.beta.messages.create({
-    model: 'claude-opus-5-5',
-    max_tokens: 16000, // thinking counts toward max_tokens on Opus 5.5
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+  // Haiku 5.5: ~40x cheaper than Opus per call. It has no server-side refusal
+  // fallback, so a refusal surfaces as model_failed and the draft can be retried.
+  const response = await client.messages.create({
+    model: 'claude-haiku-5-5',
+    max_tokens: 16000, // adaptive thinking is on by default and counts toward max_tokens
     system: SYSTEM_PROMPT,
     output_config: {
       effort: 'medium',

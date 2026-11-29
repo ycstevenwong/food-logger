@@ -20,8 +20,8 @@ Audience: single user (Singapore, Android) at first. Widen to friends later if i
 | Distribution | EAS-built APK, sideloaded. Later: Play Store internal testing ($25 dev account) when friends join |
 | Backend | Supabase — Postgres, Storage (photos), Auth, Edge Functions |
 | Auth | Google sign-in via Supabase; allowlist of permitted accounts (just the owner for now) |
-| AI | Claude Opus 5.5 (`claude-opus-5-5`) for all estimation (photos, labels, free text). Called only from a Supabase Edge Function — API key never on the phone |
-| Cost guard | $10/month spend limit in Anthropic Console. Expected ~$3–5/month at 3 photos/day |
+| AI | Claude Haiku 5.5 (`claude-haiku-5-5`) for all estimation (photos, labels, free text); switched from Opus 5.5 on 2026-11-29 for cost (~$0.001 vs ~$0.04 per photo). Called only from a Supabase Edge Function — API key never on the phone |
+| Cost guard | $10/month spend limit in Anthropic Console. Expected well under $1/month at 3 photos/day on Haiku 5.5 |
 
 ## Logging
 
